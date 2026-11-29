@@ -1,7 +1,5 @@
 """Command-line entry point: `nationality-rag <command>` (see pyproject.toml [project.scripts])."""
 
-from __future__ import annotations
-
 import typer
 from rich.console import Console
 
