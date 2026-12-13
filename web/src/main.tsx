@@ -1,5 +1,6 @@
 import { createLocalStorageAdapter } from "@assistant-ui/core/react";
 import {
+  type AssistantRuntime,
   AssistantRuntimeProvider,
   AuiProvider,
   Suggestions,
@@ -8,14 +9,22 @@ import {
   useRemoteThreadListRuntime,
 } from "@assistant-ui/react";
 import { MoonIcon, PanelLeftIcon, SunIcon, XIcon } from "lucide-react";
-import { type FC, type ReactNode, StrictMode, useEffect, useState } from "react";
+import { type FC, type ReactNode, StrictMode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { AccountMenu } from "@/components/account-menu";
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import { ThreadList } from "@/components/assistant-ui/elements/thread-list.aui";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { lastChecked } from "./api";
-import { chatAdapter, feedbackAdapter, titleFromFirstQuestion } from "./runtime";
+import { type Account, useAccount } from "./account";
+import { getMeta, type Meta } from "./api";
+import {
+  accountChatAdapter,
+  accountThreadListAdapter,
+  chatAdapter,
+  feedbackAdapter,
+  titleFromFirstQuestion,
+} from "./runtime";
 import { applyTheme, currentTheme, type Theme } from "./theme";
 import "./styles.css";
 
@@ -39,7 +48,7 @@ const SUGGESTIONS = [
   },
 ];
 
-// The conversation list and messages are kept in this browser only.
+// Signed out, the conversation list and messages are kept in this browser only.
 const browserStorage = {
   getItem: async (key: string) => localStorage.getItem(key),
   setItem: async (key: string, value: string) => localStorage.setItem(key, value),
@@ -51,16 +60,52 @@ const threadListAdapter = createLocalStorageAdapter({
   titleGenerator: titleFromFirstQuestion,
 });
 
-function useChatRuntime() {
+function useGuestChatRuntime() {
   return useLocalRuntime(chatAdapter, { adapters: { feedback: feedbackAdapter } });
 }
 
-function App() {
+function useAccountChatRuntime() {
+  return useLocalRuntime(accountChatAdapter, { adapters: { feedback: feedbackAdapter } });
+}
+
+/** Waits for the server's settings and any saved sign-in, then shows the matching chat. */
+function Root() {
+  const [meta, setMeta] = useState<Meta | null>(null);
+  useEffect(() => {
+    getMeta().then(setMeta, () => setMeta({ sources_last_checked: null, auth: null }));
+  }, []);
+  const account = useAccount(meta ? meta.auth : undefined);
+  if (account.status === "loading") return null;
+
+  const checked = meta?.sources_last_checked ?? null;
+  // Keyed by user, so signing in or out starts a fresh runtime with the right history.
+  return account.status === "signed-in" ? (
+    <AccountChat key={account.userId} account={account} checked={checked} />
+  ) : (
+    <GuestChat key="guest" account={account} checked={checked} />
+  );
+}
+
+type ChatProps = { account: Account; checked: string | null };
+
+const GuestChat: FC<ChatProps> = (props) => {
   const runtime = useRemoteThreadListRuntime({
-    runtimeHook: useChatRuntime,
+    runtimeHook: useGuestChatRuntime,
     adapter: threadListAdapter,
   });
-  const [checked, setChecked] = useState<string | null>(null);
+  return <App runtime={runtime} {...props} />;
+};
+
+type SignedIn = Extract<Account, { status: "signed-in" }>;
+
+const AccountChat: FC<{ account: SignedIn; checked: string | null }> = (props) => {
+  const { userId } = props.account;
+  const adapter = useMemo(() => accountThreadListAdapter(userId), [userId]);
+  const runtime = useRemoteThreadListRuntime({ runtimeHook: useAccountChatRuntime, adapter });
+  return <App runtime={runtime} {...props} />;
+};
+
+function App({ runtime, account, checked }: ChatProps & { runtime: AssistantRuntime }) {
   // On phones the sidebar slides over the chat and starts closed; on wider screens it sits
   // beside the chat and the choice to hide it is remembered.
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -75,10 +120,6 @@ function App() {
       setSidebarOpen(true);
     }
   };
-
-  useEffect(() => {
-    lastChecked().then(setChecked).catch(() => setChecked(null));
-  }, []);
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
@@ -114,13 +155,15 @@ function App() {
                 <ThreadList />
               </div>
               <p className="text-muted-foreground mt-2 text-xs">
-                Saved in this browser only.
+                {account.status === "signed-in"
+                  ? "Saved to your account until 30 days after last use."
+                  : "Saved in this browser only."}
               </p>
             </aside>
 
             <div className="flex min-w-0 flex-1 flex-col">
               <header className="border-b px-3 py-2 text-sm">
-                <div className="flex items-start gap-2">
+                <div className="flex items-center gap-2">
                   <Button
                     variant="ghost"
                     size="icon"
@@ -130,22 +173,27 @@ function App() {
                   >
                     <PanelLeftIcon />
                   </Button>
-                  <div className="mx-auto min-w-0 max-w-[50rem] flex-1">
-                    <h1 className="font-semibold">UK nationality law assistant</h1>
-                    <p className="text-muted-foreground">
-                      <strong>Not legal advice.</strong> Answers are AI-generated and can be
-                      wrong; check the cited sources. Don&apos;t enter personal details about
-                      your case. Conversations are kept on our server for 30 days so follow-up
-                      questions work.
-                      {checked && ` Sources last checked: ${checked}.`}
-                    </p>
-                  </div>
+                  <h1 className="mx-auto min-w-0 max-w-[50rem] flex-1 truncate font-semibold">
+                    UK nationality law assistant
+                  </h1>
+                  <AccountMenu account={account} />
                   <ThemeToggle />
                 </div>
               </header>
               <main className="min-h-0 flex-1">
                 <Thread components={{ Welcome, Indicator }} />
               </main>
+              <footer className="text-muted-foreground px-4 pb-2 text-center text-xs">
+                <p className="mx-auto max-w-[50rem]">
+                  <strong>Not legal advice.</strong> Answers are AI-generated and can be wrong;
+                  check the cited sources. Don&apos;t enter personal details about your case.
+                  Conversations are kept on our server for 30 days so follow-up questions work.
+                  {checked && ` Sources last checked: ${checked}.`}{" "}
+                  <a href="/privacy.html" className="underline">
+                    Privacy
+                  </a>
+                </p>
+              </footer>
             </div>
           </div>
         </TooltipProvider>
@@ -205,6 +253,6 @@ function WithSuggestions({ children }: { children: ReactNode }) {
 applyTheme(currentTheme());
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <Root />
   </StrictMode>,
 );
