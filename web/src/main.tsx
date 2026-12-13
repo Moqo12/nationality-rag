@@ -7,7 +7,7 @@ import {
   useLocalRuntime,
   useRemoteThreadListRuntime,
 } from "@assistant-ui/react";
-import { MenuIcon, MoonIcon, SunIcon, XIcon } from "lucide-react";
+import { MoonIcon, PanelLeftIcon, SunIcon, XIcon } from "lucide-react";
 import { type FC, type ReactNode, StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
@@ -18,6 +18,8 @@ import { lastChecked } from "./api";
 import { chatAdapter, feedbackAdapter, titleFromFirstQuestion } from "./runtime";
 import { applyTheme, currentTheme, type Theme } from "./theme";
 import "./styles.css";
+
+const SIDEBAR_KEY = "nationality-rag:sidebar";
 
 const SUGGESTIONS = [
   {
@@ -59,7 +61,20 @@ function App() {
     adapter: threadListAdapter,
   });
   const [checked, setChecked] = useState<string | null>(null);
+  // On phones the sidebar slides over the chat and starts closed; on wider screens it sits
+  // beside the chat and the choice to hide it is remembered.
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarShown, setSidebarShown] = useState(
+    () => localStorage.getItem(SIDEBAR_KEY) !== "hidden",
+  );
+  const toggleSidebar = () => {
+    if (matchMedia("(min-width: 768px)").matches) {
+      localStorage.setItem(SIDEBAR_KEY, sidebarShown ? "hidden" : "shown");
+      setSidebarShown(!sidebarShown);
+    } else {
+      setSidebarOpen(true);
+    }
+  };
 
   useEffect(() => {
     lastChecked().then(setChecked).catch(() => setChecked(null));
@@ -82,7 +97,7 @@ function App() {
               aria-label="Conversations"
               className={`bg-background fixed inset-y-0 start-0 z-30 flex w-72 flex-col border-e p-3 transition-transform md:static md:translate-x-0 ${
                 sidebarOpen ? "translate-x-0" : "-translate-x-full"
-              }`}
+              } ${sidebarShown ? "" : "md:hidden"}`}
             >
               <div className="mb-2 flex items-center justify-between md:hidden">
                 <span className="text-sm font-medium">Conversations</span>
@@ -105,17 +120,17 @@ function App() {
 
             <div className="flex min-w-0 flex-1 flex-col">
               <header className="border-b px-3 py-2 text-sm">
-                <div className="mx-auto flex max-w-[44rem] items-start gap-2">
+                <div className="flex items-start gap-2">
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="md:hidden"
-                    aria-label="Show conversations"
-                    onClick={() => setSidebarOpen(true)}
+                    aria-label="Show or hide conversations"
+                    title="Show or hide conversations"
+                    onClick={toggleSidebar}
                   >
-                    <MenuIcon />
+                    <PanelLeftIcon />
                   </Button>
-                  <div className="min-w-0 flex-1">
+                  <div className="mx-auto min-w-0 max-w-[50rem] flex-1">
                     <h1 className="font-semibold">UK nationality law assistant</h1>
                     <p className="text-muted-foreground">
                       <strong>Not legal advice.</strong> Answers are AI-generated and can be
