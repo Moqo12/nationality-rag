@@ -35,3 +35,12 @@ def test_header_hierarchy_chunk_splits_oversized_section():
     chunks = header_hierarchy_chunk("doc-1", text, max_section_chars=500, overlap=50)
     assert len(chunks) > 1
     assert all(c["section_path"] == "Big Section" for c in chunks)
+
+
+def test_oversized_section_is_not_cut_mid_word():
+    words = [f"word{i}" for i in range(300)]
+    chunks = header_hierarchy_chunk(
+        "doc-1", "# Big\n" + " ".join(words), max_section_chars=200, overlap=40
+    )
+    assert all(len(c["text"]) <= 200 for c in chunks)
+    assert {w for c in chunks for w in c["text"].split()} == set(words)

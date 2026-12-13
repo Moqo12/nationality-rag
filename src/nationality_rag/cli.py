@@ -17,5 +17,39 @@ def ingest() -> None:
     ingest_all()
 
 
+@app.command()
+def index() -> None:
+    """Embed the ingested chunks and load them into Qdrant. Calls the Gemini API."""
+    from nationality_rag import wiring
+    from nationality_rag.config import settings
+    from nationality_rag.corpus import load_chunks
+    from nationality_rag.indexing import index_chunks
+
+    count = index_chunks(
+        load_chunks(settings.sqlite_path),
+        wiring.build_embedder(),
+        wiring.build_vector_store(),
+        on_progress=lambda done, total: console.print(f"  embedded {done}/{total}"),
+    )
+    console.print(f"Indexed {count} chunks.")
+
+
+@app.command()
+def ask(question: str) -> None:
+    """Answer a question from the indexed sources, with citations."""
+    from nationality_rag import wiring
+
+    answer = wiring.build_agent().ask(question)
+    console.print(answer.text, markup=False)
+    for source in answer.sources:
+        chunk = source.chunk
+        console.print(
+            f"\n[{source.number}] {chunk.title} - {chunk.section_path or 'whole document'}"
+            f"\n    {chunk.source_url} (version {chunk.version or 'unknown'})",
+            markup=False,
+        )
+    console.print("\nNot legal advice.")
+
+
 if __name__ == "__main__":
     app()

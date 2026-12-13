@@ -184,9 +184,7 @@ def ingest_legislation(conn) -> None:
         {
             "chunk_id": f"{doc_id}:section:{section.section_id}",
             "order_index": i,
-            "section_path": (
-                f"Section {section.number}: {section.title}" if section.title else f"Section {section.number}"
-            ),
+            "section_path": section.citation,
             "is_table": False,
             "text": section.text,
         }
