@@ -73,7 +73,9 @@ class LegislationClient:
         if settings.http_user_agent:
             self._session.headers["User-Agent"] = settings.http_user_agent
 
-    @retry(reraise=True, stop=stop_after_attempt(5), wait=wait_exponential(multiplier=1, min=1, max=30))
+    @retry(
+        reraise=True, stop=stop_after_attempt(5), wait=wait_exponential(multiplier=1, min=1, max=30)
+    )
     def fetch_xml(self, leg_type: str, year: int, number: int) -> bytes:
         url = f"https://www.legislation.gov.uk/{leg_type}/{year}/{number}/data.xml"
         response = self._session.get(url, timeout=30)
@@ -85,7 +87,11 @@ def parse_legislation_xml(xml_bytes: bytes) -> tuple[ActMetadata, list[ActSectio
     root = etree.fromstring(xml_bytes)
 
     metadata_el = root.find(f".//{_tag(_UKM_NS, 'Metadata')}")
-    title = (metadata_el.findtext(_tag(_DC_NS, "title")) or "").strip() if metadata_el is not None else ""
+    title = (
+        (metadata_el.findtext(_tag(_DC_NS, "title")) or "").strip()
+        if metadata_el is not None
+        else ""
+    )
     published_date = metadata_el.findtext(_tag(_DC_NS, "date")) if metadata_el is not None else None
 
     metadata = ActMetadata(
@@ -116,7 +122,9 @@ def _provisions(root) -> list[ActSection]:
                     ActSection(
                         section_id=el.get("id"),
                         number="",
-                        title=_text_of(el.find(f"{_tag(_LEG_NS, 'TitleBlock')}/{_tag(_LEG_NS, 'Title')}")),
+                        title=_text_of(
+                            el.find(f"{_tag(_LEG_NS, 'TitleBlock')}/{_tag(_LEG_NS, 'Title')}")
+                        ),
                         text=_render(el.find(_tag(_LEG_NS, "ScheduleBody"))),
                         schedule=_schedule_number(el),
                     )

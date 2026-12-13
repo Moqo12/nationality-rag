@@ -41,6 +41,7 @@ class ChatResponse(BaseModel):
     read_as: str | None  # set when a follow-up was rewritten
     refused: bool
     sources: list[SourceOut]
+    notices: list[str]
 
 
 def create_app(build_agent: Callable = wiring.build_agent) -> FastAPI:
@@ -59,7 +60,7 @@ def create_app(build_agent: Callable = wiring.build_agent) -> FastAPI:
         question = body.question.strip()
         if not question:
             raise HTTPException(422, "Please type a question.")
-        if not limiter.allow(request.client.host if request.client else "unknown"):
+        if not limiter.allow(_client_address(request)):
             raise HTTPException(429, "Too many questions for now. Please try again later.")
         return question, body.conversation_id or uuid.uuid4()
 
@@ -104,6 +105,20 @@ def create_app(build_agent: Callable = wiring.build_agent) -> FastAPI:
 _FAILED = "Could not get an answer. Please try again."
 
 
+def _client_address(request: Request) -> str:
+    """The visitor's address. Behind proxies, each one appends the address it received the
+    request from to X-Forwarded-For, so the entry added by the outermost trusted proxy is
+    the real visitor; anything to its left could have been typed by the visitor.
+    """
+    hops = settings.trusted_proxy_hops
+    forwarded = request.headers.get("x-forwarded-for")
+    if hops > 0 and forwarded:
+        addresses = [a.strip() for a in forwarded.split(",") if a.strip()]
+        if addresses:
+            return addresses[-min(hops, len(addresses))]
+    return request.client.host if request.client else "unknown"
+
+
 def _response(question: str, conversation_id: uuid.UUID, answer: Answer) -> ChatResponse:
     return ChatResponse(
         conversation_id=conversation_id,
@@ -121,6 +136,7 @@ def _response(question: str, conversation_id: uuid.UUID, answer: Answer) -> Chat
             )
             for s in answer.sources
         ],
+        notices=list(answer.notices),
     )
 
 

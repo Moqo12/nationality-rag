@@ -15,7 +15,11 @@ def test_extract_body_html_multi_part_guide():
     content = {
         "details": {
             "parts": [
-                {"title": "Eligibility and fees", "slug": "eligibility-and-fees", "body": "<p>Who can apply.</p>"},
+                {
+                    "title": "Eligibility and fees",
+                    "slug": "eligibility-and-fees",
+                    "body": "<p>Who can apply.</p>",
+                },
                 {"title": "How to apply", "slug": "how-to-apply", "body": "<p>Apply online.</p>"},
             ]
         }
@@ -31,7 +35,11 @@ def test_extract_pdf_attachments_filters_to_pdf_files():
     content = {
         "details": {
             "attachments": [
-                {"attachment_type": "html", "title": "Automatic acquisition (accessible)", "url": "/guidance/x"},
+                {
+                    "attachment_type": "html",
+                    "title": "Automatic acquisition (accessible)",
+                    "url": "/guidance/x",
+                },
                 {
                     "attachment_type": "file",
                     "title": "Automatic acquisition",

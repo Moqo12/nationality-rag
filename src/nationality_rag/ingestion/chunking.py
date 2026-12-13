@@ -64,9 +64,7 @@ def header_hierarchy_chunk(
     overlap: int = 100,
 ) -> list[dict]:
     sections = _split_by_headers(markdown_text)
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=max_section_chars, chunk_overlap=overlap
-    )
+    splitter = RecursiveCharacterTextSplitter(chunk_size=max_section_chars, chunk_overlap=overlap)
     chunks: list[dict] = []
     order_index = 0
     for section_path, text in sections:

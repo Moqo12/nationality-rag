@@ -111,7 +111,9 @@ def ingest_govuk_guidance(conn) -> None:
 
 def ingest_caseworker_pdfs(conn) -> None:
     client = GovukContentClient()
-    console.print(f"[bold]Caseworker guidance publications[/bold]: {len(GOVUK_CASEWORKER_PUBLICATIONS)}")
+    console.print(
+        f"[bold]Caseworker guidance publications[/bold]: {len(GOVUK_CASEWORKER_PUBLICATIONS)}"
+    )
     for base_path in GOVUK_CASEWORKER_PUBLICATIONS:
         try:
             content = client.fetch_content(base_path)

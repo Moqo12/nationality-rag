@@ -83,6 +83,8 @@ def _print_answer(answer) -> None:
             f"\n    {chunk.source_url} (version {chunk.version or 'unknown'})",
             markup=False,
         )
+    for notice in answer.notices:
+        console.print(f"\n{notice}", style="dim", markup=False)
     console.print("\nNot legal advice.")
 
 

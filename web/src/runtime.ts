@@ -26,11 +26,15 @@ export function createChatAdapter(conversation: { id: string | null }): ChatMode
   };
 }
 
+function notices(reply: ChatResponse): string {
+  return reply.notices.map((notice) => `\n\n> ${notice}`).join("");
+}
+
 function finalContent(reply: ChatResponse): ChatModelRunResult {
   const readAs = reply.read_as ? `*Read as: ${reply.read_as}*\n\n` : "";
   return {
     content: [
-      { type: "text", text: readAs + reply.answer },
+      { type: "text", text: readAs + reply.answer + notices(reply) },
       ...reply.sources.map((source) => ({
         type: "source" as const,
         sourceType: "url" as const,

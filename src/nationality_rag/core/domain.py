@@ -34,3 +34,4 @@ class Answer:
     sources: tuple[Source, ...] = ()
     refused: bool = False
     question: str | None = None  # the standalone question that was actually answered
+    notices: tuple[str, ...] = ()  # shown with the answer, e.g. personal details removed

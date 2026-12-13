@@ -1,8 +1,11 @@
 r"""Wires the steps into a LangGraph graph. This is the only module that imports LangGraph.
 
-    start --(greeting)--> introduce --> end
-          \--(question)--> rewrite --> retrieve --(hits)--> generate --> end
-                                                \--(none)--> refuse  --> end
+    guard --(greeting)--> introduce --> end
+          \--(question)--> rewrite --> retrieve --(relevant hits)--> generate --> end
+                                                \--(none)----------> refuse  --> end
+
+guard removes personal details before anything else sees the question, including the
+stored history.
 
 State is checkpointed per conversation (thread_id), so a follow-up can refer to earlier
 questions. The checkpoints are held in memory and last as long as the process.
@@ -23,14 +26,15 @@ from langgraph.graph import END, START, StateGraph
 
 from nationality_rag.core.domain import Answer, Chunk, Hit, Source
 from nationality_rag.core.ports import LLM, Embedder, VectorStore
-from nationality_rag.generation import steps
+from nationality_rag.generation import guards, steps
 
 # Our own types stored in checkpoints; LangGraph needs them listed to load them back.
 _CHECKPOINT_TYPES = [(t.__module__, t.__name__) for t in (Answer, Chunk, Hit, Source)]
 
 
 class _State(TypedDict, total=False):
-    question: str  # as the user typed it
+    question: str  # as the user typed it, until guard replaces it with the redacted version
+    redacted: bool  # personal details were removed from the question
     standalone: str  # the same question with references to earlier turns resolved
     hits: list[Hit]
     answer: Answer
@@ -40,18 +44,38 @@ class _State(TypedDict, total=False):
 
 class GraphAgent:
     def __init__(
-        self, embedder: Embedder, store: VectorStore, llm: LLM, *, top_k: int = 6
+        self,
+        embedder: Embedder,
+        store: VectorStore,
+        llm: LLM,
+        *,
+        top_k: int = 6,
+        min_relevance: float = 0.0,
     ) -> None:
+        def guard(state: _State) -> _State:
+            question, redacted = guards.redact_personal_details(state["question"])
+            return {"question": question, "redacted": redacted}
+
         def rewrite(state: _State) -> _State:
             history = state.get("history", [])
             return {"standalone": steps.standalone_question(state["question"], history, llm)}
 
         def retrieve(state: _State) -> _State:
-            return {"hits": steps.retrieve(state["standalone"], embedder, store, limit=top_k)}
+            hits = steps.retrieve(
+                state["standalone"], embedder, store, limit=top_k, min_score=min_relevance
+            )
+            return {"hits": hits}
 
         def finish(state: _State, answer: Answer) -> _State:
+            notices = []
+            if state.get("redacted"):
+                notices.append(guards.REDACTION_NOTICE)
+            # Answers about the rules, or a decline, can be read as advice; plain refusals can't.
+            declined = answer.text == steps.DECLINED
+            if (not answer.refused or declined) and guards.is_about_own_case(state["question"]):
+                notices.append(guards.ADVISER_NOTICE)
             return {
-                "answer": replace(answer, question=state["standalone"]),
+                "answer": replace(answer, question=state["standalone"], notices=tuple(notices)),
                 "history": [(state["standalone"], answer.text)],
             }
 
@@ -67,16 +91,19 @@ class GraphAgent:
 
         def introduce(state: _State) -> _State:
             # Not added to history, so follow-ups refer to real questions.
-            return {"answer": steps.introduce()}
+            notices = (guards.REDACTION_NOTICE,) if state.get("redacted") else ()
+            return {"answer": replace(steps.introduce(), notices=notices)}
 
         builder = StateGraph(_State)
+        builder.add_node("guard", guard)
         builder.add_node("introduce", introduce)
         builder.add_node("rewrite", rewrite)
         builder.add_node("retrieve", retrieve)
         builder.add_node("generate", generate)
         builder.add_node("refuse", refuse)
+        builder.add_edge(START, "guard")
         builder.add_conditional_edges(
-            START,
+            "guard",
             lambda state: "introduce" if steps.is_small_talk(state["question"]) else "rewrite",
             ["introduce", "rewrite"],
         )

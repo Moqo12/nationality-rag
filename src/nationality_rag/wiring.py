@@ -41,4 +41,9 @@ def build_vector_store() -> VectorStore:
 
 
 def build_agent() -> GraphAgent:
-    return GraphAgent(build_embedder(), build_vector_store(), build_llm())
+    return GraphAgent(
+        build_embedder(),
+        build_vector_store(),
+        build_llm(),
+        min_relevance=settings.min_relevance,
+    )

@@ -113,5 +113,7 @@ def test_stream_yields_growing_text_then_the_answer():
 
 
 def test_no_answer_marker_is_never_streamed():
-    events = list(GraphAgent(_Embedder(), _Store([Hit(_CHUNK, 0.9)]), _LLM("INSUFFICIENT")).stream("q?"))
+    events = list(
+        GraphAgent(_Embedder(), _Store([Hit(_CHUNK, 0.9)]), _LLM("INSUFFICIENT")).stream("q?")
+    )
     assert len(events) == 1 and events[0].refused

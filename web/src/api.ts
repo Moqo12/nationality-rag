@@ -13,6 +13,7 @@ export type ChatResponse = {
   read_as: string | null;
   refused: boolean;
   sources: Source[];
+  notices: string[];
 };
 
 export async function ask(

@@ -180,15 +180,9 @@ const defaultComponents = memoizeMarkdownComponents({
       {...props}
     />
   ),
-  a: ({ className, ...props }) => (
-    <a
-      className={cn(
-        "aui-md-a text-primary hover:text-primary/80 underline underline-offset-2",
-        className,
-      )}
-      {...props}
-    />
-  ),
+  // Links written by the model are shown as plain text: only the cited sources, listed
+  // under each answer, link anywhere.
+  a: ({ children }) => <span className="aui-md-a">{children}</span>,
   blockquote: ({ className, ...props }) => (
     <blockquote
       className={cn(

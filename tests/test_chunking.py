@@ -26,7 +26,9 @@ def test_header_hierarchy_chunk_tracks_breadcrumb():
     paths = [c["section_path"] for c in chunks]
     assert "Eligibility" in paths
     assert "Eligibility > Good character requirement" in paths
-    table_chunk = next(c for c in chunks if c["section_path"] and "Good character" in c["section_path"])
+    table_chunk = next(
+        c for c in chunks if c["section_path"] and "Good character" in c["section_path"]
+    )
     assert table_chunk["is_table"] is True
 
 

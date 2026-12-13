@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     sources_last_checked: str = "13 December 2026"
     # Protects the free-tier model quota on a public deployment.
     api_questions_per_minute: int = 6  # per visitor
+    # Number of proxies in front of the server that append to X-Forwarded-For; 0 when the
+    # server is reached directly. Set to 1 behind a host's load balancer.
+    trusted_proxy_hops: int = 0
+    # Search results scoring below this are ignored, so unrelated questions are refused
+    # without a model call. Set from measured scores: on-topic questions scored 0.646 or
+    # more, unrelated ones mostly 0.50-0.63.
+    min_relevance: float = 0.60
     api_questions_per_day: int = 200  # all visitors
 
     @property

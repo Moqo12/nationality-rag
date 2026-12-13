@@ -53,9 +53,7 @@ class GeminiEmbedder:
             config=self._config,
         )
         if len(response.embeddings) != len(texts):
-            raise RuntimeError(
-                f"expected {len(texts)} embeddings, got {len(response.embeddings)}"
-            )
+            raise RuntimeError(f"expected {len(texts)} embeddings, got {len(response.embeddings)}")
         return [e.values for e in response.embeddings]
 
 
