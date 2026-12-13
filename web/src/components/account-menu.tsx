@@ -11,9 +11,15 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 
-const PRIVACY =
-  "We keep your email address and your conversations, with personal details removed, " +
-  "until 30 days after you last use them. You can delete your account at any time.";
+const PRIVACY = (
+  <>
+    We keep your email address and your conversations, with personal details removed, until
+    30 days after you last use them. You can delete your account at any time.{" "}
+    <a href="/privacy.html" target="_blank" rel="noreferrer" className="underline">
+      Privacy
+    </a>
+  </>
+);
 
 /** Sign in, or the signed-in user's account actions. Nothing while sign-in is unavailable. */
 export const AccountMenu: FC<{ account: Account }> = ({ account }) => {

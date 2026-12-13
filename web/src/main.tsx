@@ -180,7 +180,10 @@ function App({ runtime, account, checked }: ChatProps & { runtime: AssistantRunt
                       wrong; check the cited sources. Don&apos;t enter personal details about
                       your case. Conversations are kept on our server for 30 days so follow-up
                       questions work.
-                      {checked && ` Sources last checked: ${checked}.`}
+                      {checked && ` Sources last checked: ${checked}.`}{" "}
+                      <a href="/privacy.html" className="underline">
+                        Privacy
+                      </a>
                     </p>
                   </div>
                   <AccountMenu account={account} />
