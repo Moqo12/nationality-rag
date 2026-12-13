@@ -1,11 +1,11 @@
 r"""Wires the steps into a LangGraph graph. This is the only module that imports LangGraph.
 
-    guard --(greeting)--> introduce --> end
+    start --(greeting)--> introduce --> end
           \--(question)--> rewrite --> retrieve --(relevant hits)--> generate --> end
                                                 \--(none)----------> refuse  --> end
 
-guard removes personal details before anything else sees the question, including the
-stored history.
+Personal details are removed from the question before it enters the graph, because the
+checkpointer saves the graph's input before any node runs.
 
 State is checkpointed per conversation (thread_id), so a follow-up can refer to earlier
 questions. The checkpoints are held in memory and last as long as the process.
@@ -39,7 +39,7 @@ def checkpoint_serde() -> JsonPlusSerializer:
 
 
 class _State(TypedDict, total=False):
-    question: str  # as the user typed it, until guard replaces it with the redacted version
+    question: str  # with personal details already removed
     redacted: bool  # personal details were removed from the question
     standalone: str  # the same question with references to earlier turns resolved
     hits: list[Hit]
@@ -60,10 +60,6 @@ class GraphAgent:
         checkpointer: BaseCheckpointSaver | None = None,
     ) -> None:
         """checkpointer stores conversations; by default they are kept in memory only."""
-
-        def guard(state: _State) -> _State:
-            question, redacted = guards.redact_personal_details(state["question"])
-            return {"question": question, "redacted": redacted}
 
         def rewrite(state: _State) -> _State:
             history = state.get("history", [])
@@ -104,15 +100,13 @@ class GraphAgent:
             return {"answer": replace(steps.introduce(), notices=notices)}
 
         builder = StateGraph(_State)
-        builder.add_node("guard", guard)
         builder.add_node("introduce", introduce)
         builder.add_node("rewrite", rewrite)
         builder.add_node("retrieve", retrieve)
         builder.add_node("generate", generate)
         builder.add_node("refuse", refuse)
-        builder.add_edge(START, "guard")
         builder.add_conditional_edges(
-            "guard",
+            START,
             lambda state: "introduce" if steps.is_small_talk(state["question"]) else "rewrite",
             ["introduce", "rewrite"],
         )
@@ -142,9 +136,10 @@ class GraphAgent:
         having no valid citation.
         """
         config = {"configurable": {"thread_id": conversation_id or str(uuid.uuid4())}}
+        question, redacted = guards.redact_personal_details(question)
         answer = None
         for mode, chunk in self._graph.stream(
-            {"question": question}, config, stream_mode=["custom", "updates"]
+            {"question": question, "redacted": redacted}, config, stream_mode=["custom", "updates"]
         ):
             if mode == "custom":
                 yield chunk["text"]
