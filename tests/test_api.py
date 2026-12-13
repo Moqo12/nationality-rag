@@ -90,7 +90,9 @@ class _Conversations:
         return 0
 
 
-def test_conversations_are_tracked_and_cleaned_up_at_most_hourly():
+def test_conversations_are_tracked_and_cleaned_up_at_most_hourly(monkeypatch):
+    # A machine that booted a minute ago must still clean up on the first request.
+    monkeypatch.setattr("nationality_rag.api.app.time.monotonic", lambda: 60.0)
     store = _Conversations()
     client = TestClient(create_app(lambda _store: _Agent(), lambda: store))
     for _ in range(2):

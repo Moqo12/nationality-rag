@@ -74,7 +74,7 @@ def create_app(
         per_minute=settings.api_questions_per_minute, per_day_total=settings.api_questions_per_day
     )
     feedback_limiter = RateLimiter(per_minute=20, per_day_total=2_000)
-    cleanup = {"last": 0.0, "lock": threading.Lock()}
+    cleanup = {"last": float("-inf"), "lock": threading.Lock()}
 
     def track(conversation_id: str) -> None:
         """Record activity, and delete expired conversations at most once an hour."""
