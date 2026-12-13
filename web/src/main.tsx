@@ -163,7 +163,7 @@ function App({ runtime, account, checked }: ChatProps & { runtime: AssistantRunt
 
             <div className="flex min-w-0 flex-1 flex-col">
               <header className="border-b px-3 py-2 text-sm">
-                <div className="flex items-start gap-2">
+                <div className="flex items-center gap-2">
                   <Button
                     variant="ghost"
                     size="icon"
@@ -173,19 +173,9 @@ function App({ runtime, account, checked }: ChatProps & { runtime: AssistantRunt
                   >
                     <PanelLeftIcon />
                   </Button>
-                  <div className="mx-auto min-w-0 max-w-[50rem] flex-1">
-                    <h1 className="font-semibold">UK nationality law assistant</h1>
-                    <p className="text-muted-foreground">
-                      <strong>Not legal advice.</strong> Answers are AI-generated and can be
-                      wrong; check the cited sources. Don&apos;t enter personal details about
-                      your case. Conversations are kept on our server for 30 days so follow-up
-                      questions work.
-                      {checked && ` Sources last checked: ${checked}.`}{" "}
-                      <a href="/privacy.html" className="underline">
-                        Privacy
-                      </a>
-                    </p>
-                  </div>
+                  <h1 className="mx-auto min-w-0 max-w-[50rem] flex-1 truncate font-semibold">
+                    UK nationality law assistant
+                  </h1>
                   <AccountMenu account={account} />
                   <ThemeToggle />
                 </div>
@@ -193,6 +183,17 @@ function App({ runtime, account, checked }: ChatProps & { runtime: AssistantRunt
               <main className="min-h-0 flex-1">
                 <Thread components={{ Welcome, Indicator }} />
               </main>
+              <footer className="text-muted-foreground px-4 pb-2 text-center text-xs">
+                <p className="mx-auto max-w-[50rem]">
+                  <strong>Not legal advice.</strong> Answers are AI-generated and can be wrong;
+                  check the cited sources. Don&apos;t enter personal details about your case.
+                  Conversations are kept on our server for 30 days so follow-up questions work.
+                  {checked && ` Sources last checked: ${checked}.`}{" "}
+                  <a href="/privacy.html" className="underline">
+                    Privacy
+                  </a>
+                </p>
+              </footer>
             </div>
           </div>
         </TooltipProvider>
