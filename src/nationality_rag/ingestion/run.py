@@ -39,6 +39,12 @@ GOVUK_GUIDANCE_PAGES = [
     "check-british-citizenship",
     "apply-citizenship-spouse",
     "apply-citizenship-british-parent",
+    # Routes to settlement and the tests citizenship applicants must pass, confirmed live
+    # on 2026-12-13. Settlement is a step before most citizenship applications.
+    "indefinite-leave-to-remain",
+    "uk-family-visa",
+    "life-in-the-uk-test",
+    "english-language",
 ]
 
 # Home Office caseworker/policy guidance publications (document_type "guidance" with a PDF
@@ -105,7 +111,9 @@ def ingest_govuk_guidance(conn) -> None:
 
 def ingest_caseworker_pdfs(conn) -> None:
     client = GovukContentClient()
-    console.print(f"[bold]Caseworker guidance publications[/bold]: {len(GOVUK_CASEWORKER_PUBLICATIONS)}")
+    console.print(
+        f"[bold]Caseworker guidance publications[/bold]: {len(GOVUK_CASEWORKER_PUBLICATIONS)}"
+    )
     for base_path in GOVUK_CASEWORKER_PUBLICATIONS:
         try:
             content = client.fetch_content(base_path)
@@ -184,9 +192,7 @@ def ingest_legislation(conn) -> None:
         {
             "chunk_id": f"{doc_id}:section:{section.section_id}",
             "order_index": i,
-            "section_path": (
-                f"Section {section.number}: {section.title}" if section.title else f"Section {section.number}"
-            ),
+            "section_path": section.citation,
             "is_table": False,
             "text": section.text,
         }

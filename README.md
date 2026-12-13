@@ -50,7 +50,9 @@ cp .env.example .env
 Fill in `.env`:
 - `NATIONALITY_RAG_HTTP_USER_AGENT` - both GOV.UK and legislation.gov.uk ask automated
   clients to identify themselves, even though neither requires an API key.
-- `OPENAI_API_KEY` / `NATIONALITY_RAG_QDRANT_URL` - not needed until Week 2.
+- `GEMINI_API_KEY`, `NATIONALITY_RAG_QDRANT_URL` / `_QDRANT_API_KEY` and
+  `NATIONALITY_RAG_DATABASE_URL` (Supabase) - not needed until Week 2. Ingestion still
+  writes to local SQLite.
 
 ## Running it
 
@@ -65,15 +67,12 @@ makes real network calls but costs nothing.
 ## What's been verified vs. what's untested
 
 `nationality-rag ingest` has been run end-to-end against all three live sources
-(2026-11-29): 5 GOV.UK guidance pages, all 4 caseworker-guidance PDFs (108 page chunks
-total - all four publications turned out to carry a PDF attachment, not just the one
-pre-verified), and the full BNA 1981 (87 section chunks), for 10 documents / 383 chunks
-in `data/nationality_rag.db`. That run caught a real bug: a handful of `<P1>` elements in
-the live legislation XML carry no `id` attribute at all (duplicates of an id-bearing
-section, e.g. section 2) - synthesizing a fallback id from the section number collided
-with the real section's id and broke the `chunks.chunk_id` UNIQUE constraint.
-`ingestion/legislation.py` now skips id-less `<P1>` elements instead of guessing a
-fallback.
+(2026-12-12): 5 GOV.UK guidance pages, all 4 caseworker-guidance PDFs (108 page chunks)
+and the BNA 1981 (140 chunks: body sections, Schedule paragraphs, and Schedules 3, 6 and 9
+kept whole), for 10 documents / 432 chunks in `data/nationality_rag.db`.
+
+`<P1>` elements inside `<BlockAmendment>` are skipped: they are text being inserted into
+other Acts, not provisions of this one.
 
 Not yet done:
 - Week 1's "keep raw files so the data can be rebuilt" is satisfied for this run, but
@@ -83,10 +82,53 @@ Not yet done:
   worked on the first real run, but weren't re-verified ahead of time the way the first
   one was - `ingest_caseworker_pdfs` would skip (with a warning) anything that 404s or
   carries no PDF attachment rather than failing the whole run, it just didn't need to.
-- Embedding, Qdrant upsert, LLM generation, citation resolution, and eval are Week 2+ and
-  not started - this project doesn't yet have `providers/`, `retrieval/` or `eval/`
-  modules; proxy-rag's versions of those are largely domain-agnostic and are the obvious
-  starting point when Week 2 begins.
+- `index` and `ask` are tested offline and on a few chunks with Qdrant in memory; the
+  full corpus has not been indexed into a real Qdrant cluster yet. Eval is Week 3.
+
+## Asking questions
+
+```bash
+uv run nationality-rag index          # embed new or changed chunks into Qdrant (calls Gemini)
+uv run nationality-rag ask "When can someone be deprived of citizenship?"
+uv run nationality-rag chat           # keeps context, so follow-ups work
+```
+
+## Web app
+
+A React app (`web/`) talking to a FastAPI server (`api/`). For development, run both:
+
+```bash
+uv run uvicorn nationality_rag.api.app:app --reload    # http://127.0.0.1:8000
+cd web && npm install && npm run dev                   # http://localhost:5173
+```
+
+After `npm run build`, the API serves the app itself on port 8000. Answers stream from
+`POST /api/chat/stream` as newline-delimited JSON, using LangGraph's stream writer.
+
+The web app keeps its list of conversations in the browser (assistant-ui's local storage
+adapter). The server keeps each conversation's state in Supabase via LangGraph's Postgres
+checkpointer, so follow-ups work after a reload or restart; conversations and answer ratings
+are deleted after 30 days without use. It follows the system's light or dark setting, with a
+toggle in the header.
+
+`index` only embeds chunks that are new or changed since the last run and saves each
+batch as it goes, so a run stopped by a rate limit resumes where it left off. Use a new
+collection name if you change the embedding model.
+
+## How the code is split
+
+Under `src/nationality_rag/`, one folder per stage of the pipeline:
+
+| Path | Role |
+|---|---|
+| `ingestion/` | Fetch, parse, chunk and store the sources |
+| `indexing/` | Read stored chunks, embed them and load the vector store |
+| `generation/` | Answer a question: `steps.py` is plain Python, `graph.py` wires it with LangGraph |
+| `providers/` | Gemini and Qdrant implementations |
+| `api/` | HTTP API and request limits for the web app |
+| `core/` | Data types and the `Embedder` / `LLM` / `VectorStore` interfaces |
+| `wiring.py` | The only place that chooses implementations from settings |
+| `cli.py`, `config.py` | Commands and settings |
 
 ## Status against the plan
 
@@ -94,4 +136,4 @@ Week 1 (ingestion) is done and has been run for real, not just scaffolded: `test
 covers chunking, HTML->Markdown conversion, the GOV.UK content-shape extraction, the
 legislation XML parser (against a trimmed real-structure fixture), and PDF page-chunk
 assembly, all without network calls; `data/nationality_rag.db` is the result of an
-actual live run. Weeks 2-6 are not started.
+actual live run. Week 2 is in progress; Weeks 3-6 are not started.

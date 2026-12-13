@@ -42,7 +42,9 @@ class GovukContentClient:
         if settings.http_user_agent:
             self._session.headers["User-Agent"] = settings.http_user_agent
 
-    @retry(reraise=True, stop=stop_after_attempt(5), wait=wait_exponential(multiplier=1, min=1, max=30))
+    @retry(
+        reraise=True, stop=stop_after_attempt(5), wait=wait_exponential(multiplier=1, min=1, max=30)
+    )
     def fetch_content(self, base_path: str) -> dict:
         path = base_path if base_path.startswith("/") else f"/{base_path}"
         response = self._session.get(f"{_CONTENT_API_BASE}{path}", timeout=30)

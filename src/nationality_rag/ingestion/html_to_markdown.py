@@ -35,7 +35,9 @@ def html_to_markdown(html: str) -> str:
 
 def _promote_bold_paragraphs_to_headings(soup: BeautifulSoup) -> None:
     all_sizes: list[int] = [
-        int(m.group(1)) for el in soup.find_all(style=True) if (m := _FONT_SIZE_RE.search(el["style"]))
+        int(m.group(1))
+        for el in soup.find_all(style=True)
+        if (m := _FONT_SIZE_RE.search(el["style"]))
     ]
     if not all_sizes:
         return
@@ -50,7 +52,11 @@ def _promote_bold_paragraphs_to_headings(soup: BeautifulSoup) -> None:
         if bold_text != text:
             continue  # paragraph isn't entirely bold - a heading has no non-bold content
         size = next(
-            (int(m.group(1)) for el in (p, *p.find_all(True)) if (m := _FONT_SIZE_RE.search(el.get("style", "")))),
+            (
+                int(m.group(1))
+                for el in (p, *p.find_all(True))
+                if (m := _FONT_SIZE_RE.search(el.get("style", "")))
+            ),
             None,
         )
         if size is not None and size > body_size:

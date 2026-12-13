@@ -2,7 +2,8 @@
 
 - `fixed_length_chunk`: naive fixed character limit, no structure/metadata.
 - `header_hierarchy_chunk`: splits on markdown headers (# / ## / ###) first, tracking a
-  breadcrumb `section_path`, then sub-splits any section still too large.
+  breadcrumb `section_path`, then sub-splits any section still too large, preferring
+  to break between paragraphs, then lines, then words.
 
 Both strategies produce dicts with stable, deterministic chunk_ids of the form
 "{doc_id}:{strategy}:{order_index:04d}" - stable across re-runs of the same input, not
@@ -13,6 +14,8 @@ ingestion.store.replace_chunks).
 from __future__ import annotations
 
 import re
+
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 _HEADER_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _TABLE_MARKER = "| --- |"
@@ -61,17 +64,14 @@ def header_hierarchy_chunk(
     overlap: int = 100,
 ) -> list[dict]:
     sections = _split_by_headers(markdown_text)
+    splitter = RecursiveCharacterTextSplitter(chunk_size=max_section_chars, chunk_overlap=overlap)
     chunks: list[dict] = []
     order_index = 0
     for section_path, text in sections:
         text = text.strip()
         if not text:
             continue
-        pieces = (
-            [text]
-            if len(text) <= max_section_chars
-            else _split_with_overlap(text, max_section_chars, overlap)
-        )
+        pieces = [text] if len(text) <= max_section_chars else splitter.split_text(text)
         for piece in pieces:
             chunks.append(
                 {
@@ -112,15 +112,3 @@ def _split_by_headers(markdown_text: str) -> list[tuple[str | None, str]]:
             current_lines.append(line)
     flush()
     return [s for s in sections if s[1].strip()]
-
-
-def _split_with_overlap(text: str, size: int, overlap: int) -> list[str]:
-    pieces = []
-    start = 0
-    while start < len(text):
-        end = min(start + size, len(text))
-        pieces.append(text[start:end])
-        if end == len(text):
-            break
-        start = end - overlap
-    return pieces

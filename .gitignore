@@ -5,4 +5,7 @@ __pycache__/
 .ruff_cache/
 .env
 data/
+web/node_modules/
+web/dist/
 *.db
+.vscode/
