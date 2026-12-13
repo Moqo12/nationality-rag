@@ -7,8 +7,9 @@ from qdrant_client import QdrantClient
 
 from nationality_rag.config import settings
 from nationality_rag.core.ports import LLM, Embedder, VectorStore
-from nationality_rag.generation.graph import GraphAgent
+from nationality_rag.generation.graph import GraphAgent, checkpoint_serde
 from nationality_rag.providers.gemini import GeminiEmbedder, GeminiLLM
+from nationality_rag.providers.postgres import PostgresConversations
 from nationality_rag.providers.qdrant import QdrantStore
 
 
@@ -40,10 +41,24 @@ def build_vector_store() -> VectorStore:
     )
 
 
-def build_agent() -> GraphAgent:
+def build_conversations() -> PostgresConversations | None:
+    """Conversation storage in Supabase, or None to keep conversations in memory only."""
+    if not settings.database_url:
+        return None
+    conversations = PostgresConversations(
+        settings.database_url.get_secret_value(),
+        serde=checkpoint_serde(),
+        retention_days=settings.conversation_retention_days,
+    )
+    conversations.setup()
+    return conversations
+
+
+def build_agent(conversations: PostgresConversations | None = None) -> GraphAgent:
     return GraphAgent(
         build_embedder(),
         build_vector_store(),
         build_llm(),
         min_relevance=settings.min_relevance,
+        checkpointer=conversations.checkpointer if conversations else None,
     )

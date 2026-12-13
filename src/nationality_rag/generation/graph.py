@@ -19,6 +19,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from typing import Annotated, TypedDict
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.config import get_stream_writer
@@ -30,6 +31,11 @@ from nationality_rag.generation import guards, steps
 
 # Our own types stored in checkpoints; LangGraph needs them listed to load them back.
 _CHECKPOINT_TYPES = [(t.__module__, t.__name__) for t in (Answer, Chunk, Hit, Source)]
+
+
+def checkpoint_serde() -> JsonPlusSerializer:
+    """The serializer any checkpointer for this graph must use."""
+    return JsonPlusSerializer(allowed_msgpack_modules=_CHECKPOINT_TYPES)
 
 
 class _State(TypedDict, total=False):
@@ -51,7 +57,10 @@ class GraphAgent:
         *,
         top_k: int = 6,
         min_relevance: float = 0.0,
+        checkpointer: BaseCheckpointSaver | None = None,
     ) -> None:
+        """checkpointer stores conversations; by default they are kept in memory only."""
+
         def guard(state: _State) -> _State:
             question, redacted = guards.redact_personal_details(state["question"])
             return {"question": question, "redacted": redacted}
@@ -116,8 +125,8 @@ class GraphAgent:
         )
         builder.add_edge("generate", END)
         builder.add_edge("refuse", END)
-        serde = JsonPlusSerializer(allowed_msgpack_modules=_CHECKPOINT_TYPES)
-        self._graph = builder.compile(checkpointer=InMemorySaver(serde=serde))
+        checkpointer = checkpointer or InMemorySaver(serde=checkpoint_serde())
+        self._graph = builder.compile(checkpointer=checkpointer)
 
     def ask(self, question: str, *, conversation_id: str | None = None) -> Answer:
         """Answer a question. Calls sharing a conversation_id remember each other."""

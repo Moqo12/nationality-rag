@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     # without a model call. Set from measured scores: on-topic questions scored 0.646 or
     # more, unrelated ones mostly 0.50-0.63.
     min_relevance: float = 0.60
+    # Conversations and answer ratings are deleted after this many days without use.
+    conversation_retention_days: int = 30
     api_questions_per_day: int = 200  # all visitors
 
     @property

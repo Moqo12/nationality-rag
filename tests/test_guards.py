@@ -88,7 +88,7 @@ def test_visitor_address_comes_from_the_trusted_proxy(monkeypatch):
 
     monkeypatch.setattr(api.settings, "trusted_proxy_hops", 1)
     monkeypatch.setattr(api.settings, "api_questions_per_minute", 1)
-    client = TestClient(api.create_app(lambda: _Agent()))
+    client = TestClient(api.create_app(lambda _store: _Agent(), lambda: None))
 
     def ask(forwarded):
         headers = {"X-Forwarded-For": forwarded}

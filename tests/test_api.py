@@ -24,7 +24,7 @@ class _Agent:
 
 
 def _client(agent):
-    return TestClient(create_app(lambda: agent))
+    return TestClient(create_app(lambda _store: agent, lambda: None))
 
 
 def test_chat_returns_answer_sources_and_a_conversation_id():
@@ -73,3 +73,43 @@ def test_stream_errors_do_not_leak_details():
         "/api/chat/stream", json={"question": "Who?"}
     )
     assert '"type": "error"' in response.text and "secret-host" not in response.text
+
+
+class _Conversations:
+    def __init__(self):
+        self.touched, self.feedback, self.cleanups = [], [], 0
+
+    def touch(self, conversation_id):
+        self.touched.append(conversation_id)
+
+    def record_feedback(self, conversation_id, rating, answer):
+        self.feedback.append((conversation_id, rating, answer))
+
+    def delete_expired(self):
+        self.cleanups += 1
+        return 0
+
+
+def test_conversations_are_tracked_and_cleaned_up_at_most_hourly():
+    store = _Conversations()
+    client = TestClient(create_app(lambda _store: _Agent(), lambda: store))
+    for _ in range(2):
+        client.post("/api/chat", json={"question": "Who?", "conversation_id": "thread-1"})
+    assert store.touched == ["thread-1", "thread-1"]
+    assert store.cleanups == 1
+
+
+def test_conversation_ids_must_be_simple_tokens():
+    client = _client(_Agent())
+    bad = client.post("/api/chat", json={"question": "Who?", "conversation_id": "a b;drop"})
+    assert bad.status_code == 422
+
+
+def test_feedback_is_stored_with_personal_details_removed():
+    store = _Conversations()
+    client = TestClient(create_app(lambda _store: _Agent(), lambda: store))
+    body = {"conversation_id": "t1", "rating": "negative", "answer": "Email jo@example.com [1]."}
+    assert client.post("/api/feedback", json=body).json() == {"stored": True}
+    assert store.feedback == [("t1", "negative", "Email [removed] [1].")]
+    body["rating"] = "meh"
+    assert client.post("/api/feedback", json=body).status_code == 422

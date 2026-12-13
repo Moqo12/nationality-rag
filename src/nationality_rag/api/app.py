@@ -4,26 +4,41 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from functools import lru_cache
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from nationality_rag import wiring
 from nationality_rag.api.limits import RateLimiter
 from nationality_rag.config import REPO_ROOT, settings
 from nationality_rag.core.domain import Answer
+from nationality_rag.generation import guards
 
 logger = logging.getLogger(__name__)
 
 
+# Set by the browser (one per chat thread) or by the server for a new conversation.
+ConversationId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,100}$")]
+_CLEANUP_EVERY_SECONDS = 60 * 60
+
+
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=500)
-    conversation_id: uuid.UUID | None = None
+    conversation_id: ConversationId | None = None
+
+
+class FeedbackRequest(BaseModel):
+    conversation_id: ConversationId
+    rating: Literal["positive", "negative"]
+    answer: str = Field(min_length=1, max_length=20_000)
 
 
 class SourceOut(BaseModel):
@@ -36,7 +51,7 @@ class SourceOut(BaseModel):
 
 
 class ChatResponse(BaseModel):
-    conversation_id: uuid.UUID
+    conversation_id: str
     answer: str
     read_as: str | None  # set when a follow-up was rewritten
     refused: bool
@@ -44,31 +59,57 @@ class ChatResponse(BaseModel):
     notices: list[str]
 
 
-def create_app(build_agent: Callable = wiring.build_agent) -> FastAPI:
+def create_app(
+    build_agent: Callable = wiring.build_agent,
+    build_conversations: Callable = wiring.build_conversations,
+) -> FastAPI:
+    """build_conversations returns the conversation store, or None to keep conversations in
+    memory only. build_agent receives that store.
+    """
     app = FastAPI(title="nationality-rag")
-    # Built on first use, so the server starts even if a key is missing.
-    get_agent = lru_cache(maxsize=1)(build_agent)
+    # Built on first use, so the server starts even if a key or the database is missing.
+    get_conversations = lru_cache(maxsize=1)(build_conversations)
+    get_agent = lru_cache(maxsize=1)(lambda: build_agent(get_conversations()))
     limiter = RateLimiter(
         per_minute=settings.api_questions_per_minute, per_day_total=settings.api_questions_per_day
     )
+    feedback_limiter = RateLimiter(per_minute=20, per_day_total=2_000)
+    cleanup = {"last": 0.0, "lock": threading.Lock()}
+
+    def track(conversation_id: str) -> None:
+        """Record activity, and delete expired conversations at most once an hour."""
+        conversations = get_conversations()
+        if conversations is None:
+            return
+        conversations.touch(conversation_id)
+        with cleanup["lock"]:
+            if time.monotonic() - cleanup["last"] < _CLEANUP_EVERY_SECONDS:
+                return
+            cleanup["last"] = time.monotonic()
+        try:
+            deleted = conversations.delete_expired()
+            logger.info("deleted %d expired conversations", deleted)
+        except Exception:
+            logger.exception("could not delete expired conversations")
 
     @app.get("/api/meta")
     def meta() -> dict[str, str]:
         return {"sources_last_checked": settings.sources_last_checked}
 
-    def admit(body: ChatRequest, request: Request) -> tuple[str, uuid.UUID]:
+    def admit(body: ChatRequest, request: Request) -> tuple[str, str]:
         question = body.question.strip()
         if not question:
             raise HTTPException(422, "Please type a question.")
         if not limiter.allow(_client_address(request)):
             raise HTTPException(429, "Too many questions for now. Please try again later.")
-        return question, body.conversation_id or uuid.uuid4()
+        return question, body.conversation_id or str(uuid.uuid4())
 
     @app.post("/api/chat")
     def chat(body: ChatRequest, request: Request) -> ChatResponse:
         question, conversation_id = admit(body, request)
         try:
-            answer: Answer = get_agent().ask(question, conversation_id=str(conversation_id))
+            track(conversation_id)
+            answer: Answer = get_agent().ask(question, conversation_id=conversation_id)
         except Exception:
             # Details go to the server log only; they can include internal addresses.
             logger.exception("could not answer")
@@ -84,7 +125,8 @@ def create_app(build_agent: Callable = wiring.build_agent) -> FastAPI:
 
         def events() -> Iterator[str]:
             try:
-                for event in get_agent().stream(question, conversation_id=str(conversation_id)):
+                track(conversation_id)
+                for event in get_agent().stream(question, conversation_id=conversation_id):
                     if isinstance(event, str):
                         yield json.dumps({"type": "text", "text": event}) + "\n"
                     else:
@@ -95,6 +137,24 @@ def create_app(build_agent: Callable = wiring.build_agent) -> FastAPI:
                 yield json.dumps({"type": "error", "detail": _FAILED}) + "\n"
 
         return StreamingResponse(events(), media_type="application/x-ndjson")
+
+    @app.post("/api/feedback")
+    def feedback(body: FeedbackRequest, request: Request) -> dict[str, bool]:
+        """Store a rating of an answer. The answer text is stored with it, so ratings can be
+        reviewed later; personal identifiers are removed first.
+        """
+        if not feedback_limiter.allow(_client_address(request)):
+            raise HTTPException(429, "Too many ratings for now.")
+        try:
+            conversations = get_conversations()
+            if conversations is None:
+                return {"stored": False}
+            answer, _ = guards.redact_personal_details(body.answer)
+            conversations.record_feedback(body.conversation_id, body.rating, answer)
+        except Exception:
+            logger.exception("could not store feedback")
+            raise HTTPException(502, "Could not save your rating.") from None
+        return {"stored": True}
 
     dist = REPO_ROOT / "web" / "dist"
     if dist.is_dir():
@@ -119,7 +179,7 @@ def _client_address(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _response(question: str, conversation_id: uuid.UUID, answer: Answer) -> ChatResponse:
+def _response(question: str, conversation_id: str, answer: Answer) -> ChatResponse:
     return ChatResponse(
         conversation_id=conversation_id,
         answer=answer.text,
