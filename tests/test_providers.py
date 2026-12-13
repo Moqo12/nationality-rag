@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from qdrant_client import QdrantClient
 
-from nationality_rag.domain import Chunk
+from nationality_rag.core.domain import Chunk
 from nationality_rag.providers.gemini import GeminiEmbedder
 from nationality_rag.providers.qdrant import QdrantStore
 

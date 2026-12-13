@@ -33,3 +33,4 @@ class Answer:
     text: str
     sources: tuple[Source, ...] = ()
     refused: bool = False
+    question: str | None = None  # the standalone question that was actually answered

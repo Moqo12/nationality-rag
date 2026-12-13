@@ -8,7 +8,7 @@ from dataclasses import asdict
 
 from qdrant_client import QdrantClient, models
 
-from nationality_rag.domain import Chunk, Hit
+from nationality_rag.core.domain import Chunk, Hit
 
 _UPSERT_BATCH = 64
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from nationality_rag.domain import Chunk
-from nationality_rag.ports import Embedder, VectorStore
+from nationality_rag.core.domain import Chunk
+from nationality_rag.core.ports import Embedder, VectorStore
 
 
 def index_chunks(

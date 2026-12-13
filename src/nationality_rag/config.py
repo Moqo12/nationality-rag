@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     # Chosen for its free-tier daily limit while developing and evaluating.
     gemini_llm_model: str = "gemini-3.5-flash-lite"
 
+    # Shown in the web UI; update when you re-run ingestion and index.
+    sources_last_checked: str = "13 December 2026"
+    # Protects the free-tier model quota on a public deployment.
+    api_questions_per_minute: int = 6  # per visitor
+    api_questions_per_day: int = 200  # all visitors
+
     @property
     def raw_dir(self) -> Path:
         return self.data_dir / "raw"

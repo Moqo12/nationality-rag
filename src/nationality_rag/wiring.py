@@ -5,9 +5,9 @@ from __future__ import annotations
 from google import genai
 from qdrant_client import QdrantClient
 
-from nationality_rag.agent.graph import GraphAgent
 from nationality_rag.config import settings
-from nationality_rag.ports import LLM, Embedder, VectorStore
+from nationality_rag.core.ports import LLM, Embedder, VectorStore
+from nationality_rag.generation.graph import GraphAgent
 from nationality_rag.providers.gemini import GeminiEmbedder, GeminiLLM
 from nationality_rag.providers.qdrant import QdrantStore
 

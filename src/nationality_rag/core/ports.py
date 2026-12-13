@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Protocol
 
-from nationality_rag.domain import Chunk, Hit
+from nationality_rag.core.domain import Chunk, Hit
 
 
 class Embedder(Protocol):

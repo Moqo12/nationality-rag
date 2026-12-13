@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
 
-from nationality_rag.domain import Chunk
+from nationality_rag.core.domain import Chunk
 
 # One strategy per source type, so GOV.UK pages, PDFs and the Act are all covered.
 MAIN_STRATEGIES = ("header_hierarchy", "page", "section")

@@ -90,18 +90,34 @@ Not yet done:
 ```bash
 uv run nationality-rag index          # embed the chunks into Qdrant (calls Gemini)
 uv run nationality-rag ask "When can someone be deprived of citizenship?"
+uv run nationality-rag chat           # keeps context, so follow-ups work
 ```
+
+## Web app
+
+A React app (`web/`) talking to a FastAPI server (`api/`). For development, run both:
+
+```bash
+uv run uvicorn nationality_rag.api.app:app --reload    # http://127.0.0.1:8000
+cd web && npm install && npm run dev                   # http://localhost:5173
+```
+
+After `npm run build`, the API serves the app itself on port 8000.
 
 ## How the code is split
 
+Under `src/nationality_rag/`, one folder per stage of the pipeline:
+
 | Path | Role |
 |---|---|
-| `domain.py`, `ports.py` | Data types and the `Embedder` / `LLM` / `VectorStore` interfaces |
-| `providers/` | Gemini and Qdrant implementations of those interfaces |
-| `agent/steps.py` | Retrieve, generate and citation checking, in plain Python |
-| `agent/graph.py` | LangGraph wiring - the only file that imports LangGraph |
+| `ingestion/` | Fetch, parse, chunk and store the sources |
+| `indexing/` | Read stored chunks, embed them and load the vector store |
+| `generation/` | Answer a question: `steps.py` is plain Python, `graph.py` wires it with LangGraph |
+| `providers/` | Gemini and Qdrant implementations |
+| `api/` | HTTP API and request limits for the web app |
+| `core/` | Data types and the `Embedder` / `LLM` / `VectorStore` interfaces |
 | `wiring.py` | The only place that chooses implementations from settings |
-| `corpus.py`, `indexing.py` | Read ingested chunks, embed and load them |
+| `cli.py`, `config.py` | Commands and settings |
 
 ## Status against the plan
 

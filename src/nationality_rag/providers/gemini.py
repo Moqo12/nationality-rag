@@ -8,7 +8,7 @@ from google import genai
 from google.genai import errors, types
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
-from nationality_rag.domain import Chunk
+from nationality_rag.core.domain import Chunk
 
 
 def _is_transient(exc: BaseException) -> bool:
