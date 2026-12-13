@@ -1,139 +1,176 @@
 # nationality-rag
 
-RAG over UK nationality law and Home Office casework guidance: the British Nationality
-Act 1981 (legislation.gov.uk), GOV.UK citizenship guidance pages, and Home Office
-caseworker/policy guidance PDFs.
+Answers questions about UK nationality law, with a cited source for every point. It draws on
+the British Nationality Act 1981, GOV.UK citizenship guidance and Home Office caseworker
+guidance.
 
-Adapted from `proxy-rag` (a sibling project doing RAG over SEC DEF 14A filings) - the
-chunking strategies and overall shape of the pipeline carry over; ingestion is entirely
-new, since none of these three sources look anything like an SEC filing.
+**Live:** https://nationality-rag.onrender.com (free hosting, so the first visit after a quiet
+spell can take up to a minute)
 
-## Six-week plan
+Not legal advice: answers are AI-generated and can be wrong.
 
-- **Week 1 (this commit):** ingestion. Pull GOV.UK guidance pages, caseworker PDFs, and
-  the BNA 1981 into `data/`, chunk each, and store every chunk with its
-  `source_url` / `doc_type` / `version` / `published_date` / `section_path`. Raw files are
-  always kept so everything downstream can be rebuilt without re-fetching.
-- **Week 2:** embed chunks into a vector store, build a CLI that answers with inline
-  citations.
-- **Week 3:** a ~50-question golden eval set across six types (facts, multi-hop,
-  date-sensitive, comparison, summarisation, should-refuse). Run RAGAS, commit baseline
-  scores.
-- **Week 4:** hybrid search (BM25 + dense), a reranker, an as-of-date filter, authority
-  ranking - one at a time, re-evaluating after each, building a table of which change
-  moved which metric.
-- **Week 5:** version-diff questions ("what changed between caseworker guidance v4 and
-  v5?"), plus a small eligibility-checker agent that cites each rule it applies.
-- **Week 6:** a Streamlit UI with a "not legal advice / last checked" banner, Docker, a
-  free-tier deploy, README with architecture diagram, eval table, and a demo GIF.
+Adapted from `proxy-rag`, a sibling project doing RAG over SEC filings. The chunking
+strategies and the shape of the pipeline carry over; ingestion is new.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph offline["Offline, run by hand"]
+    sources["GOV.UK pages<br/>caseworker PDFs<br/>BNA 1981"] -->|ingest| sqlite[("SQLite<br/>documents, chunks")]
+    sqlite -->|"index<br/>(Gemini embeddings)"| qdrant[("Qdrant<br/>511 chunks")]
+  end
+  subgraph online["Online, on Render"]
+    browser["React app<br/>(assistant-ui)"] -->|"questions, streamed answers"| api["FastAPI"]
+    api --> agent["LangGraph agent"]
+    agent -->|search| qdrant
+    agent -->|"write answer"| gemini["Gemini"]
+    agent <-->|"conversation state"| postgres[("Supabase Postgres")]
+    api -->|"history, ratings"| postgres
+    browser -->|"optional sign-in"| auth["Supabase Auth"]
+    api -->|"check token"| auth
+  end
+```
+
+## How a question is answered
+
+1. **Personal details are removed** (emails, phone numbers, National Insurance, passport and
+   Home Office reference numbers, postcodes) before the question is stored or sent anywhere.
+2. **Greetings** get a short introduction instead of a search.
+3. **Follow-ups are rewritten** into a standalone question using the conversation so far,
+   for example "does that apply to people born in the UK?" becomes a question about
+   deprivation of citizenship.
+4. **Search:** the six closest chunks are fetched from Qdrant. If none scores above 0.60, the
+   question is refused without calling the model.
+5. **Answer:** Gemini writes an answer from those chunks only, citing them as `[1]`, `[2]`.
+   An answer with no valid citation is replaced with a refusal. Citations are renumbered in
+   order of use.
+6. Questions about the asker's own situation get a notice to speak to a regulated adviser.
+
+The answer streams to the browser as it is written.
+
+## Data and privacy
+
+| Where | What | Kept for |
+|---|---|---|
+| SQLite (local file) | Source documents and their chunks | Until the next `ingest` |
+| Qdrant | One embedding per chunk, with its text and citation details | Until the next `index` |
+| Supabase: LangGraph checkpoint tables | Each conversation's state, so follow-ups work | 30 days after last use |
+| Supabase: `conversations`, `conversation_turns` | Owner, title, and for signed-in users each question (personal details removed) and answer with sources | 30 days after last use |
+| Supabase: `answer_feedback` | 👍/👎 ratings and the answer rated | 30 days |
+| Supabase Auth | Signed-in users' email address | Until the account is deleted |
+| Browser | Signed-out users' conversation list | Until cleared |
+
+Row level security is on for every table with no policies, so Supabase's public API can't
+read them; the server connects as the owner. Signed-in users can delete a conversation, or
+their account and everything stored with it. The policy shown to users is
+[`web/public/privacy.html`](web/public/privacy.html).
+
+## Running it locally
+
+```bash
+uv sync
+cp .env.example .env    # then fill it in, see below
+cd web && npm install && npm run build && cd ..
+uv run uvicorn nationality_rag.api.app:app --reload    # http://127.0.0.1:8000
+```
+
+For frontend work, also run `npm run dev` in `web/` (http://localhost:5173, which proxies
+`/api` to port 8000).
+
+### Settings (`.env`)
+
+| Variable | Needed for |
+|---|---|
+| `NATIONALITY_RAG_HTTP_USER_AGENT` | `ingest`: GOV.UK and legislation.gov.uk ask clients to identify themselves |
+| `GEMINI_API_KEY` | `index` and answering |
+| `NATIONALITY_RAG_QDRANT_URL`, `NATIONALITY_RAG_QDRANT_API_KEY` | `index` and answering |
+| `NATIONALITY_RAG_DATABASE_URL` | Keeping conversations between restarts, ratings and sign-in. Without it, conversations are kept in memory |
+| `NATIONALITY_RAG_SUPABASE_URL`, `NATIONALITY_RAG_SUPABASE_PUBLISHABLE_KEY` | Sign-in. Off unless both are set, along with the database |
+| `NATIONALITY_RAG_SUPABASE_SECRET_KEY` | Deleting accounts |
+| `NATIONALITY_RAG_TRUSTED_PROXY_HOPS` | Set to `1` behind a host's load balancer, so request limits see each visitor's address |
+
+Other settings, such as request limits and the relevance cut-off, are in
+[`config.py`](src/nationality_rag/config.py).
+
+### Commands
+
+```bash
+uv run nationality-rag ingest     # fetch, convert and chunk all sources into data/ (free, keyless APIs)
+uv run nationality-rag index      # embed new or changed chunks into Qdrant (calls Gemini)
+uv run nationality-rag ask "When can someone be deprived of citizenship?"
+uv run nationality-rag chat       # a conversation in the terminal; follow-ups work
+```
+
+`index` only embeds chunks that are new or changed and saves each batch as it goes, so a
+run stopped by a rate limit resumes where it left off. Use a new collection name if you
+change the embedding model. `data/` is not committed; run `ingest` to rebuild it.
 
 ## Sources
 
-- **GOV.UK Content API** (`gov.uk/api/content/{base_path}`, no key required) - guidance
-  pages such as `/british-citizenship` and multi-part guides such as
-  `/apply-citizenship-spouse`. See `ingestion/govuk_content.py` for the two page shapes
-  handled (single `details.body` vs multi-part `details.parts`).
-- **Home Office caseworker/policy guidance PDFs**, also served via the Content API as
-  file attachments on GOV.UK publication pages (e.g.
-  `government/publications/automatic-acquisition-nationality-policy-guidance`).
-- **British Nationality Act 1981**, full text XML from `legislation.gov.uk`. Chunked one
-  section (`<P1>`) at a time rather than by markdown header, since the Act's own section
-  numbering is a more meaningful unit than anything header-splitting would infer.
+- **GOV.UK Content API** (`gov.uk/api/content/...`, no key): 9 guidance pages, such as
+  `/british-citizenship` and the multi-part `/apply-citizenship-spouse`.
+- **Home Office caseworker guidance**: 4 PDFs attached to GOV.UK publication pages, chunked
+  one page at a time.
+- **British Nationality Act 1981**: XML from legislation.gov.uk, chunked one section at a
+  time, plus Schedule paragraphs. Text that inserts amendments into other Acts is skipped.
 
-## Setup
+That's 14 documents and 511 chunks.
 
-```bash
-uv sync --all-extras --dev
-cp .env.example .env
-```
+## Deployment
 
-Fill in `.env`:
-- `NATIONALITY_RAG_HTTP_USER_AGENT` - both GOV.UK and legislation.gov.uk ask automated
-  clients to identify themselves, even though neither requires an API key.
-- `GEMINI_API_KEY`, `NATIONALITY_RAG_QDRANT_URL` / `_QDRANT_API_KEY` and
-  `NATIONALITY_RAG_DATABASE_URL` (Supabase) - not needed until Week 2. Ingestion still
-  writes to local SQLite.
+The [`Dockerfile`](Dockerfile) builds the React app, then serves it and the API from one
+FastAPI process on `$PORT`. The live site is a Render free web service built from `master`,
+with the settings above set in Render. Use Supabase's **Session pooler** connection string:
+Render can't reach Supabase's direct address.
 
-## Running it
+Sign-in also needs:
+- **Supabase → Authentication → URL Configuration:** the site's address as Site URL and
+  Redirect URL, plus `http://127.0.0.1:8000` for local testing.
+- **Google sign-in:** a Web OAuth client in Google Cloud whose redirect URI is the callback
+  URL from Supabase's Google provider page, and a published consent screen with the privacy
+  page as its privacy policy.
+
+## Tests
 
 ```bash
-uv run nationality-rag ingest
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
 ```
 
-Pulls every source into `data/raw` + `data/markdown`, chunks everything, and stores the
-result in `data/nationality_rag.db`. All three sources are free, keyless APIs - this
-makes real network calls but costs nothing.
-
-## What's been verified vs. what's untested
-
-`nationality-rag ingest` has been run end-to-end against all three live sources
-(2026-12-12): 5 GOV.UK guidance pages, all 4 caseworker-guidance PDFs (108 page chunks)
-and the BNA 1981 (140 chunks: body sections, Schedule paragraphs, and Schedules 3, 6 and 9
-kept whole), for 10 documents / 432 chunks in `data/nationality_rag.db`.
-
-`<P1>` elements inside `<BlockAmendment>` are skipped: they are text being inserted into
-other Acts, not provisions of this one.
-
-Not yet done:
-- Week 1's "keep raw files so the data can be rebuilt" is satisfied for this run, but
-  `data/` itself is gitignored (as it should be) - re-running `ingest` after a `git
-  clone` is the way to regenerate it, not something committed to the repo.
-- The other three caseworker-guidance publications in `GOVUK_CASEWORKER_PUBLICATIONS`
-  worked on the first real run, but weren't re-verified ahead of time the way the first
-  one was - `ingest_caseworker_pdfs` would skip (with a warning) anything that 404s or
-  carries no PDF attachment rather than failing the whole run, it just didn't need to.
-- `index` and `ask` are tested offline and on a few chunks with Qdrant in memory; the
-  full corpus has not been indexed into a real Qdrant cluster yet. Eval is Week 3.
-
-## Asking questions
-
-```bash
-uv run nationality-rag index          # embed new or changed chunks into Qdrant (calls Gemini)
-uv run nationality-rag ask "When can someone be deprived of citizenship?"
-uv run nationality-rag chat           # keeps context, so follow-ups work
-```
-
-## Web app
-
-A React app (`web/`) talking to a FastAPI server (`api/`). For development, run both:
-
-```bash
-uv run uvicorn nationality_rag.api.app:app --reload    # http://127.0.0.1:8000
-cd web && npm install && npm run dev                   # http://localhost:5173
-```
-
-After `npm run build`, the API serves the app itself on port 8000. Answers stream from
-`POST /api/chat/stream` as newline-delimited JSON, using LangGraph's stream writer.
-
-The web app keeps its list of conversations in the browser (assistant-ui's local storage
-adapter). The server keeps each conversation's state in Supabase via LangGraph's Postgres
-checkpointer, so follow-ups work after a reload or restart; conversations and answer ratings
-are deleted after 30 days without use. It follows the system's light or dark setting, with a
-toggle in the header.
-
-`index` only embeds chunks that are new or changed since the last run and saves each
-batch as it goes, so a run stopped by a rate limit resumes where it left off. Use a new
-collection name if you change the embedding model.
+The tests make no network calls. `tests/test_postgres.py` runs the conversation store
+against a real, empty Postgres when `TEST_DATABASE_URL` is set; never point it at a database
+with real data. CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the tests
+with a Postgres service, the web build and `docker build` on every pull request.
 
 ## How the code is split
 
-Under `src/nationality_rag/`, one folder per stage of the pipeline:
-
 | Path | Role |
 |---|---|
-| `ingestion/` | Fetch, parse, chunk and store the sources |
-| `indexing/` | Read stored chunks, embed them and load the vector store |
-| `generation/` | Answer a question: `steps.py` is plain Python, `graph.py` wires it with LangGraph |
-| `providers/` | Gemini and Qdrant implementations |
-| `api/` | HTTP API and request limits for the web app |
-| `core/` | Data types and the `Embedder` / `LLM` / `VectorStore` interfaces |
-| `wiring.py` | The only place that chooses implementations from settings |
-| `cli.py`, `config.py` | Commands and settings |
+| `src/nationality_rag/ingestion/` | Fetch, parse, chunk and store the sources |
+| `src/nationality_rag/indexing/` | Read stored chunks, embed them and load the vector store |
+| `src/nationality_rag/generation/` | Answer a question: `steps.py` is plain Python, `graph.py` wires it with LangGraph, `guards.py` holds the input checks |
+| `src/nationality_rag/providers/` | Gemini, Qdrant and Postgres implementations |
+| `src/nationality_rag/api/` | HTTP API, sign-in checks and request limits |
+| `src/nationality_rag/core/` | Data types and the `Embedder` / `LLM` / `VectorStore` interfaces |
+| `src/nationality_rag/wiring.py` | The only place that chooses implementations from settings |
+| `web/src/` | The React app: `runtime.ts` connects assistant-ui to the API, `account.ts` handles sign-in |
 
-## Status against the plan
+## Plan and status
 
-Week 1 (ingestion) is done and has been run for real, not just scaffolded: `tests/`
-covers chunking, HTML->Markdown conversion, the GOV.UK content-shape extraction, the
-legislation XML parser (against a trimmed real-structure fixture), and PDF page-chunk
-assembly, all without network calls; `data/nationality_rag.db` is the result of an
-actual live run. Week 2 is in progress; Weeks 3-6 are not started.
+| Week | Plan | Status |
+|---|---|---|
+| 1 | Ingestion | Done |
+| 2 | Vector store and cited answers | Done, plus chat, streaming, guardrails and saved conversations |
+| 3 | About 50 test questions across six types, RAGAS baseline scores | Next |
+| 4 | Hybrid search, reranker, as-of-date filter, ranking by source authority, each measured | Not started |
+| 5 | Questions about changes between guidance versions; an eligibility checker that cites each rule | Not started |
+| 6 | Web app, Docker, deployment, README | Mostly done: React app with optional sign-in, live on Render. Eval table and demo GIF to come |
+
+## Known limitations
+
+- **Gemini's free tier** sometimes returns "high demand" errors. They're retried until the
+  answer starts; one that arrives mid-answer shows an error, and asking again usually works.
+- **Request limits** are kept in memory, so they reset when the server restarts.
+- **Supabase's built-in email sender** only sends a few sign-in emails an hour.
+- **No evaluation yet:** answer quality hasn't been measured. That's week 3.
