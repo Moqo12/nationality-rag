@@ -27,6 +27,12 @@ class Settings(BaseSettings):
 
     # Supabase Postgres connection string. Ingestion still writes to sqlite_path for now.
     database_url: SecretStr | None = None
+    # Supabase Auth, for optional sign-in. The publishable key is sent to browsers; the
+    # secret key stays on the server and is only used to delete an account. Sign-in is
+    # offered only when the URL, the publishable key and database_url are all set.
+    supabase_url: str | None = None
+    supabase_publishable_key: str | None = None
+    supabase_secret_key: SecretStr | None = None
 
     qdrant_url: str = "http://localhost:6333"
     qdrant_api_key: SecretStr | None = None

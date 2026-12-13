@@ -5,6 +5,7 @@ from __future__ import annotations
 from google import genai
 from qdrant_client import QdrantClient
 
+from nationality_rag.api.auth import SupabaseAuth
 from nationality_rag.config import settings
 from nationality_rag.core.ports import LLM, Embedder, VectorStore
 from nationality_rag.generation.graph import GraphAgent, checkpoint_serde
@@ -52,6 +53,18 @@ def build_conversations() -> PostgresConversations | None:
     )
     conversations.setup()
     return conversations
+
+
+def build_auth() -> SupabaseAuth | None:
+    """Sign-in, or None when it isn't set up. It needs the database to keep history in."""
+    if not (settings.supabase_url and settings.supabase_publishable_key and settings.database_url):
+        return None
+    secret = settings.supabase_secret_key
+    return SupabaseAuth(
+        settings.supabase_url,
+        settings.supabase_publishable_key,
+        secret.get_secret_value() if secret else None,
+    )
 
 
 def build_agent(conversations: PostgresConversations | None = None) -> GraphAgent:
