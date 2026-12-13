@@ -105,6 +105,12 @@ cd web && npm install && npm run dev                   # http://localhost:5173
 After `npm run build`, the API serves the app itself on port 8000. Answers stream from
 `POST /api/chat/stream` as newline-delimited JSON, using LangGraph's stream writer.
 
+The web app keeps its list of conversations in the browser (assistant-ui's local storage
+adapter). The server keeps each conversation's state in Supabase via LangGraph's Postgres
+checkpointer, so follow-ups work after a reload or restart; conversations and answer ratings
+are deleted after 30 days without use. It follows the system's light or dark setting, with a
+toggle in the header.
+
 `index` only embeds chunks that are new or changed since the last run and saves each
 batch as it goes, so a run stopped by a rate limit resumes where it left off. Use a new
 collection name if you change the embedding model.

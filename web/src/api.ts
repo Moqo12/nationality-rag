@@ -75,3 +75,15 @@ export async function* streamAnswer(
     }
   }
 }
+
+export async function sendFeedback(
+  conversationId: string,
+  rating: "positive" | "negative",
+  answer: string,
+): Promise<void> {
+  await fetch("/api/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ conversation_id: conversationId, rating, answer }),
+  });
+}
