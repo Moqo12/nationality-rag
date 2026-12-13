@@ -5,90 +5,25 @@ import "@assistant-ui/react-markdown/styles/dot.css";
 import {
   type CodeHeaderProps,
   MarkdownTextPrimitive,
-  type MarkdownTextPrimitiveProps,
   memoizeMarkdownComponents,
   useIsMarkdownCodeBlock,
 } from "@assistant-ui/react-markdown";
 import remarkGfm from "remark-gfm";
-import {
-  createContext,
-  type FC,
-  memo,
-  useContext,
-  useMemo,
-  useState,
-} from "react";
-import type { TextMessagePartProps } from "@assistant-ui/react";
-import { CheckIcon, CopyIcon, ImageIcon } from "lucide-react";
+import { type FC, memo } from "react";
+import { CheckIcon, CopyIcon } from "lucide-react";
 
 import { TooltipIconButton } from "@/components/tooltip-icon-button";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { cn } from "@/lib/utils";
-import { canPreload, hostOf } from "@/components/href";
 
-type MarkdownTextProps = Partial<TextMessagePartProps> & {
-  components?: Parameters<typeof memoizeMarkdownComponents>[0];
-  componentsByLanguage?: MarkdownTextPrimitiveProps["componentsByLanguage"];
-  /**
-   * Origins whose images load as the message renders. An image from any
-   * other origin waits for a click, since its URL comes from the model and
-   * loading it tells that host the chat was viewed. Same-page paths always
-   * load; `["*"]` loads every `http:` and `https:` origin.
-   */
-  imageOrigins?: readonly string[] | undefined;
-};
-
-const ImageOriginsContext = createContext<readonly string[] | undefined>(
-  undefined,
+const MarkdownTextImpl: FC = () => (
+  <MarkdownTextPrimitive
+    remarkPlugins={[remarkGfm]}
+    className="aui-md"
+    components={defaultComponents}
+    defer
+  />
 );
-
-const isShallowEqual = (
-  a: Record<string, unknown> | undefined,
-  b: Record<string, unknown> | undefined,
-) =>
-  a !== undefined &&
-  b !== undefined &&
-  Object.keys(a).length === Object.keys(b).length &&
-  Object.keys(b).every((key) => a[key] === b[key]);
-
-const useShallowStable = <T extends Record<string, unknown> | undefined>(
-  value: T,
-): T => {
-  const [stable, setStable] = useState(value);
-  if (value !== stable && !isShallowEqual(stable, value)) {
-    setStable(value);
-    return value;
-  }
-  return stable;
-};
-
-const MarkdownTextImpl: FC<MarkdownTextProps> = ({
-  components,
-  componentsByLanguage,
-  imageOrigins,
-}) => {
-  const stableComponents = useShallowStable(components);
-  const stableComponentsByLanguage = useShallowStable(componentsByLanguage);
-  const markdownComponents = useMemo(() => {
-    if (!stableComponents) return defaultComponents;
-    return {
-      ...defaultComponents,
-      ...memoizeMarkdownComponents(stableComponents),
-    };
-  }, [stableComponents]);
-
-  return (
-    <ImageOriginsContext.Provider value={imageOrigins}>
-      <MarkdownTextPrimitive
-        remarkPlugins={[remarkGfm]}
-        className="aui-md"
-        components={markdownComponents}
-        componentsByLanguage={stableComponentsByLanguage}
-        defer
-      />
-    </ImageOriginsContext.Provider>
-  );
-};
 
 export const MarkdownText = memo(MarkdownTextImpl);
 
@@ -278,43 +213,8 @@ const defaultComponents = memoizeMarkdownComponents({
       {...props}
     />
   ),
-  img: function Image({ className, src, alt, ...props }) {
-    const origins = useContext(ImageOriginsContext);
-    const [approved, setApproved] = useState<string>();
-    const url = typeof src === "string" ? src : undefined;
-    if ((url === undefined || approved !== url) && !canPreload(url, origins)) {
-      const host = hostOf(url);
-      if (!host)
-        return alt ? <span className="aui-md-img-alt">{alt}</span> : null;
-      return (
-        <button
-          type="button"
-          onClick={(event) => {
-            event.preventDefault();
-            setApproved(url);
-          }}
-          className="aui-md-img-placeholder border-border/60 text-muted-foreground hover:bg-muted/50 inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 align-middle text-xs"
-        >
-          <ImageIcon aria-hidden className="size-3.5 shrink-0" />
-          <span className="truncate">{alt || "Image"}</span>
-          <span className="shrink-0 opacity-70">· Load from {host}</span>
-        </button>
-      );
-    }
-    return (
-      // A picture wrapper marks a deliberate native img for the Next.js lint, because
-      // next/image needs per-host config for runtime URLs and only exists in Next.js.
-      <picture className="contents">
-        <img
-          src={url}
-          alt={alt ?? ""}
-          referrerPolicy="no-referrer"
-          className={cn("aui-md-img max-w-full rounded-lg", className)}
-          {...props}
-        />
-      </picture>
-    );
-  },
+  // Same for images: loading a URL the model wrote would tell that host the chat was viewed.
+  img: ({ alt }) => <span className="aui-md-img-alt">{alt}</span>,
   code: function Code({ className, ...props }) {
     const isCodeBlock = useIsMarkdownCodeBlock();
     return (
