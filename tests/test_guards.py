@@ -103,3 +103,27 @@ def test_visitor_address_comes_from_the_trusted_proxy(monkeypatch):
 def test_refusals_of_unrelated_questions_get_no_adviser_notice():
     answer = GraphAgent(_Embedder(), _Store(0.5), _LLM(), min_relevance=0.6).ask("Tell me a joke")
     assert answer.refused and answer.notices == ()
+
+
+def test_personal_details_are_never_stored_in_the_conversation():
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from nationality_rag.generation.graph import GraphAgent, checkpoint_serde
+
+    class _Embedder:
+        def embed_query(self, question):
+            return [1.0]
+
+    class _Store:
+        def search(self, vector, *, limit):
+            return []
+
+    saver = InMemorySaver(serde=checkpoint_serde())
+    agent = GraphAgent(_Embedder(), _Store(), None, checkpointer=saver)
+    agent.ask("My email is jo@example.com, can I apply?", conversation_id="t")
+
+    saved = list(saver.list({"configurable": {"thread_id": "t"}}))
+    assert len(saved) > 1
+    for checkpoint in saved:
+        assert "jo@example.com" not in repr(checkpoint.checkpoint["channel_values"])
+        assert "jo@example.com" not in repr(checkpoint.pending_writes)
