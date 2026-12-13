@@ -16,28 +16,51 @@ export type ChatResponse = {
   notices: string[];
 };
 
-export async function ask(
-  question: string,
-  conversationId: string | null,
-  signal?: AbortSignal,
-): Promise<ChatResponse> {
-  const response = await fetch("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, conversation_id: conversationId }),
-    signal,
+/** Supabase Auth settings, or null when the server doesn't offer sign-in. */
+export type AuthConfig = { url: string; publishable_key: string } | null;
+
+export type Meta = { sources_last_checked: string | null; auth: AuthConfig };
+
+export type Conversation = { id: string; title: string | null; last_active: string };
+
+export type Turn = { question: string; response: ChatResponse };
+
+// The signed-in user's access token, or null while signed out. Set by the account code.
+let accessToken: () => Promise<string | null> = async () => null;
+
+export function setAccessTokenSource(source: () => Promise<string | null>): void {
+  accessToken = source;
+}
+
+async function headers(): Promise<Record<string, string>> {
+  const token = await accessToken();
+  return {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+async function errorFrom(response: Response): Promise<Error> {
+  const body = await response.json().catch(() => null);
+  const detail = typeof body?.detail === "string" ? body.detail : null;
+  return new Error(detail ?? "Could not reach the server. Please try again.");
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    headers: await headers(),
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    const detail = typeof body?.detail === "string" ? body.detail : null;
-    throw new Error(detail ?? "Could not reach the server. Please try again.");
-  }
+  if (!response.ok) throw await errorFrom(response);
   return response.json();
 }
 
-export async function lastChecked(): Promise<string | null> {
+export async function getMeta(): Promise<Meta> {
   const response = await fetch("/api/meta");
-  return response.ok ? (await response.json()).sources_last_checked : null;
+  if (!response.ok) throw await errorFrom(response);
+  const meta = await response.json();
+  return { sources_last_checked: meta.sources_last_checked ?? null, auth: meta.auth ?? null };
 }
 
 export type StreamEvent = { type: "text"; text: string } | ({ type: "done" } & ChatResponse);
@@ -50,15 +73,11 @@ export async function* streamAnswer(
 ): AsyncGenerator<StreamEvent> {
   const response = await fetch("/api/chat/stream", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: await headers(),
     body: JSON.stringify({ question, conversation_id: conversationId }),
     signal,
   });
-  if (!response.ok || !response.body) {
-    const body = await response.json().catch(() => null);
-    const detail = typeof body?.detail === "string" ? body.detail : null;
-    throw new Error(detail ?? "Could not reach the server. Please try again.");
-  }
+  if (!response.ok || !response.body) throw await errorFrom(response);
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   while (true) {
@@ -83,7 +102,29 @@ export async function sendFeedback(
 ): Promise<void> {
   await fetch("/api/feedback", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: await headers(),
     body: JSON.stringify({ conversation_id: conversationId, rating, answer }),
   });
+}
+
+// Conversation history of the signed-in user.
+
+export const conversations = {
+  list: () =>
+    request<{ conversations: Conversation[] }>("GET", "/api/conversations").then(
+      (body) => body.conversations,
+    ),
+  create: () => request<Conversation>("POST", "/api/conversations"),
+  get: (id: string) => request<Conversation>("GET", `/api/conversations/${encodeURIComponent(id)}`),
+  turns: (id: string) =>
+    request<{ turns: Turn[] }>("GET", `/api/conversations/${encodeURIComponent(id)}/turns`).then(
+      (body) => body.turns,
+    ),
+  rename: (id: string, title: string) =>
+    request("PATCH", `/api/conversations/${encodeURIComponent(id)}`, { title }),
+  remove: (id: string) => request("DELETE", `/api/conversations/${encodeURIComponent(id)}`),
+};
+
+export async function deleteAccount(): Promise<void> {
+  await request("DELETE", "/api/account");
 }
