@@ -17,7 +17,6 @@ dependencies = [
     "pydantic>=2.14.3",
     "pydantic-settings>=2.16.3",
     "pypdf>=5.0.0",
-    "python-dotenv>=1.2.4",
     "qdrant-client>=1.20.1",
     "requests>=2.34.2",
     "rich>=15.0.0",
