@@ -25,13 +25,16 @@ def index() -> None:
     from nationality_rag.indexing.corpus import load_chunks
     from nationality_rag.indexing.pipeline import index_chunks
 
-    count = index_chunks(
+    report = index_chunks(
         load_chunks(settings.sqlite_path),
         wiring.build_embedder(),
         wiring.build_vector_store(),
         on_progress=lambda done, total: console.print(f"  embedded {done}/{total}"),
     )
-    console.print(f"Indexed {count} chunks.")
+    console.print(
+        f"Embedded {report.embedded} new or changed chunks; {report.unchanged} unchanged, "
+        f"{report.removed} removed."
+    )
 
 
 @app.command()

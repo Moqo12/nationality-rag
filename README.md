@@ -88,7 +88,7 @@ Not yet done:
 ## Asking questions
 
 ```bash
-uv run nationality-rag index          # embed the chunks into Qdrant (calls Gemini)
+uv run nationality-rag index          # embed new or changed chunks into Qdrant (calls Gemini)
 uv run nationality-rag ask "When can someone be deprived of citizenship?"
 uv run nationality-rag chat           # keeps context, so follow-ups work
 ```
@@ -102,7 +102,12 @@ uv run uvicorn nationality_rag.api.app:app --reload    # http://127.0.0.1:8000
 cd web && npm install && npm run dev                   # http://localhost:5173
 ```
 
-After `npm run build`, the API serves the app itself on port 8000.
+After `npm run build`, the API serves the app itself on port 8000. Answers stream from
+`POST /api/chat/stream` as newline-delimited JSON, using LangGraph's stream writer.
+
+`index` only embeds chunks that are new or changed since the last run and saves each
+batch as it goes, so a run stopped by a rate limit resumes where it left off. Use a new
+collection name if you change the embedding model.
 
 ## How the code is split
 

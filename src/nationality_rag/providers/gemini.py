@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 from google import genai
 from google.genai import errors, types
@@ -72,3 +72,23 @@ class GeminiLLM:
             config=types.GenerateContentConfig(system_instruction=system),
         )
         return response.text or ""
+
+    def stream(self, *, system: str, prompt: str) -> Iterator[str]:
+        first, rest = self._open_stream(system, prompt)
+        yield first
+        for chunk in rest:
+            if chunk.text:
+                yield chunk.text
+
+    @_retry
+    def _open_stream(self, system: str, prompt: str):
+        # Retried only until the first piece arrives: text already shown can't be taken back.
+        chunks = iter(
+            self._client.models.generate_content_stream(
+                model=self._model,
+                contents=prompt,
+                config=types.GenerateContentConfig(system_instruction=system),
+            )
+        )
+        first = next(chunks, None)
+        return (first.text or "") if first else "", chunks

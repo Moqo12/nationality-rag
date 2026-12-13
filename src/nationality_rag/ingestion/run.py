@@ -39,6 +39,12 @@ GOVUK_GUIDANCE_PAGES = [
     "check-british-citizenship",
     "apply-citizenship-spouse",
     "apply-citizenship-british-parent",
+    # Routes to settlement and the tests citizenship applicants must pass, confirmed live
+    # on 2026-12-13. Settlement is a step before most citizenship applications.
+    "indefinite-leave-to-remain",
+    "uk-family-visa",
+    "life-in-the-uk-test",
+    "english-language",
 ]
 
 # Home Office caseworker/policy guidance publications (document_type "guidance" with a PDF

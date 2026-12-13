@@ -16,6 +16,12 @@ class _Agent:
             raise self.error
         return Answer("Yes [1].", (Source(1, _CHUNK),), question=question)
 
+    def stream(self, question, *, conversation_id):
+        if self.error:
+            raise self.error
+        yield "Yes"
+        yield self.ask(question, conversation_id=conversation_id)
+
 
 def _client(agent):
     return TestClient(create_app(lambda: agent))
@@ -51,3 +57,19 @@ def test_rate_limiter_limits_per_client_and_in_total():
     assert not limiter.allow("c")  # daily total
     now[0] = 24 * 60 * 60
     assert limiter.allow("a")
+
+
+def test_stream_sends_text_then_done():
+    import json
+
+    lines = _client(_Agent()).post("/api/chat/stream", json={"question": "Who?"}).text.splitlines()
+    events = [json.loads(line) for line in lines]
+    assert events[0] == {"type": "text", "text": "Yes"}
+    assert events[-1]["type"] == "done" and events[-1]["sources"][0]["number"] == 1
+
+
+def test_stream_errors_do_not_leak_details():
+    response = _client(_Agent(RuntimeError("secret-host"))).post(
+        "/api/chat/stream", json={"question": "Who?"}
+    )
+    assert '"type": "error"' in response.text and "secret-host" not in response.text

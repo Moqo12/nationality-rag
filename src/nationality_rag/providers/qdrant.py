@@ -10,7 +10,11 @@ from qdrant_client import QdrantClient, models
 
 from nationality_rag.core.domain import Chunk, Hit
 
-_UPSERT_BATCH = 64
+_BATCH = 64
+
+
+def _point_id(chunk_id: str) -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, chunk_id))
 
 
 class QdrantStore:
@@ -19,27 +23,41 @@ class QdrantStore:
         self._collection = collection
         self._dimensions = dimensions
 
-    def replace(self, chunks: Sequence[Chunk], vectors: Sequence[list[float]]) -> None:
-        if not chunks:
-            raise ValueError("refusing to empty the collection")
+    def stored_chunks(self) -> dict[str, Chunk]:
+        if not self._client.collection_exists(self._collection):
+            return {}
+        self._check_dimensions()
+        chunks: dict[str, Chunk] = {}
+        offset = None
+        while True:
+            points, offset = self._client.scroll(
+                self._collection, limit=256, offset=offset, with_payload=True, with_vectors=False
+            )
+            for point in points:
+                chunk = Chunk(**point.payload)
+                chunks[chunk.chunk_id] = chunk
+            if offset is None:
+                return chunks
+
+    def upsert(self, chunks: Sequence[Chunk], vectors: Sequence[list[float]]) -> None:
         self._ensure_collection()
         points = [
-            models.PointStruct(
-                id=str(uuid.uuid5(uuid.NAMESPACE_URL, chunk.chunk_id)),
-                vector=vector,
-                payload=asdict(chunk),
-            )
-            for chunk, vector in zip(chunks, vectors, strict=True)
+            models.PointStruct(id=_point_id(c.chunk_id), vector=v, payload=asdict(c))
+            for c, v in zip(chunks, vectors, strict=True)
         ]
-        for start in range(0, len(points), _UPSERT_BATCH):
-            self._client.upsert(self._collection, points=points[start : start + _UPSERT_BATCH])
-        # Drop anything left over from an earlier run.
-        self._client.delete(
-            self._collection,
-            points_selector=models.Filter(
-                must_not=[models.HasIdCondition(has_id=[p.id for p in points])]
-            ),
-        )
+        for start in range(0, len(points), _BATCH):
+            self._client.upsert(self._collection, points=points[start : start + _BATCH])
+
+    def keep_only(self, chunk_ids: Sequence[str]) -> int:
+        if not chunk_ids:
+            raise ValueError("refusing to empty the collection")
+        if not self._client.collection_exists(self._collection):
+            return 0
+        keep = {_point_id(c) for c in chunk_ids}
+        stale = [_point_id(c) for c in self.stored_chunks() if _point_id(c) not in keep]
+        if stale:
+            self._client.delete(self._collection, points_selector=models.PointIdsList(points=stale))
+        return len(stale)
 
     def search(self, vector: list[float], *, limit: int) -> list[Hit]:
         if not self._client.collection_exists(self._collection):
@@ -59,7 +77,10 @@ class QdrantStore:
                     size=self._dimensions, distance=models.Distance.COSINE
                 ),
             )
-            return
+        else:
+            self._check_dimensions()
+
+    def _check_dimensions(self) -> None:
         size = self._client.get_collection(self._collection).config.params.vectors.size
         if size != self._dimensions:
             raise RuntimeError(
