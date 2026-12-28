@@ -27,6 +27,7 @@ flowchart LR
     agent -->|"write answer"| gemini["Gemini"]
     agent <-->|"conversation state"| postgres[("Supabase Postgres")]
     api -->|"history, ratings"| postgres
+    api -.->|"timings, tokens, scores (optional)"| langfuse["Langfuse"]
     browser -->|"optional sign-in"| auth["Supabase Auth"]
     api -->|"check token"| auth
   end
@@ -58,6 +59,7 @@ The answer streams to the browser as it is written.
 | Supabase: LangGraph checkpoint tables | Each conversation's state, so follow-ups work | 30 days after last use |
 | Supabase: `conversations`, `conversation_turns` | Owner, title, and for signed-in users each question (personal details removed) and answer with sources | 30 days after last use |
 | Supabase: `answer_feedback` | 👍/👎 ratings and the answer rated | 30 days |
+| Langfuse, if set up | Timings, token counts, chunk ids and scores, outcome and the conversation's id. No question or answer text unless `NATIONALITY_RAG_LANGFUSE_CAPTURE_TEXT` is on | Set in Langfuse; deleting a conversation here doesn't delete its traces |
 | Supabase Auth | Signed-in users' email address | Until the account is deleted |
 | Browser | Signed-out users' conversation list | Until cleared |
 
@@ -88,6 +90,7 @@ For frontend work, also run `npm run dev` in `web/` (http://localhost:5173, whic
 | `NATIONALITY_RAG_DATABASE_URL` | Keeping conversations between restarts, ratings and sign-in. Without it, conversations are kept in memory |
 | `NATIONALITY_RAG_SUPABASE_URL`, `NATIONALITY_RAG_SUPABASE_PUBLISHABLE_KEY` | Sign-in. Off unless both are set, along with the database |
 | `NATIONALITY_RAG_SUPABASE_SECRET_KEY` | Deleting accounts |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Tracing. Off unless both keys are set |
 | `NATIONALITY_RAG_TRUSTED_PROXY_HOPS` | Set to `1` behind a host's load balancer, so request limits see each visitor's address |
 
 Other settings, such as request limits and the relevance cut-off, are in
@@ -105,6 +108,18 @@ uv run nationality-rag chat       # a conversation in the terminal; follow-ups w
 `index` only embeds chunks that are new or changed and saves each batch as it goes, so a
 run stopped by a rate limit resumes where it left off. Use a new collection name if you
 change the embedding model. `data/` is not committed; run `ingest` to rebuild it.
+
+## Tracing
+
+With Langfuse keys set, each question from the site or the terminal becomes one trace: the
+follow-up rewrite, the search with every chunk's score, and the Gemini calls with token counts
+and time to first token. Questions in a conversation are grouped as a session, and refusals
+and failures are marked. `index` is not traced.
+
+Question and answer text is left out by default. Set
+`NATIONALITY_RAG_LANGFUSE_CAPTURE_TEXT=true` locally to see it; before doing so on the live
+site, update the privacy page, which says it isn't sent. Set
+`NATIONALITY_RAG_LANGFUSE_ENVIRONMENT=production` on the live site to keep its traces apart.
 
 ## Sources
 
@@ -150,9 +165,9 @@ with a Postgres service, the web build and `docker build` on every pull request.
 | `src/nationality_rag/ingestion/` | Fetch, parse, chunk and store the sources |
 | `src/nationality_rag/indexing/` | Read stored chunks, embed them and load the vector store |
 | `src/nationality_rag/generation/` | Answer a question: `steps.py` is plain Python, `graph.py` wires it with LangGraph, `guards.py` holds the input checks |
-| `src/nationality_rag/providers/` | Gemini, Qdrant and Postgres implementations |
+| `src/nationality_rag/providers/` | Gemini, Qdrant, Postgres and Langfuse implementations |
 | `src/nationality_rag/api/` | HTTP API, sign-in checks and request limits |
-| `src/nationality_rag/core/` | Data types and the `Embedder` / `LLM` / `VectorStore` interfaces |
+| `src/nationality_rag/core/` | Data types and the `Embedder` / `LLM` / `VectorStore` / `Tracer` interfaces |
 | `src/nationality_rag/wiring.py` | The only place that chooses implementations from settings |
 | `web/src/` | The React app: `runtime.ts` connects assistant-ui to the API, `account.ts` handles sign-in |
 

@@ -70,10 +70,20 @@ def standalone_question(question: str, history: Sequence[tuple[str, str]], llm: 
 
 
 def retrieve(
-    question: str, embedder: Embedder, store: VectorStore, *, limit: int, min_score: float = 0.0
+    question: str,
+    embedder: Embedder,
+    store: VectorStore,
+    *,
+    limit: int,
+    min_score: float = 0.0,
+    on_results: Callable[[list[Hit]], None] | None = None,
 ) -> list[Hit]:
-    """Search results relevant enough to answer from; empty if nothing is."""
+    """Search results relevant enough to answer from; empty if nothing is. on_results
+    receives every result, including those below min_score.
+    """
     hits = store.search(embedder.embed_query(question), limit=limit)
+    if on_results:
+        on_results(hits)
     return [h for h in hits if h.score >= min_score]
 
 
