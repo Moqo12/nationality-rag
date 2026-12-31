@@ -23,7 +23,7 @@
   <body>
     <p><a href="/">← Back to the assistant</a></p>
     <h1>Privacy</h1>
-    <p>Last updated: 13 December 2026.</p>
+    <p>Last updated: 28 December 2026.</p>
     <p>
       The UK nationality law assistant answers questions about UK nationality law from
       published sources. This page explains what it stores, why, and for how long.
@@ -67,11 +67,18 @@
       The number of questions you ask each minute is counted, using your IP address or your
       account, to stop the service being overused. These counts are kept in memory only.
     </p>
+    <p>
+      To find faults and improve the assistant, technical details of each answer are sent to
+      Langfuse: how long it took, how much text was processed, which published sources were
+      used, whether it succeeded, and a random conversation reference. Your question, the
+      answer and your account details are not sent.
+    </p>
 
     <h2>Who handles it</h2>
     <ul>
       <li>Render hosts the website.</li>
       <li>Supabase stores conversations and ratings, and handles sign-in.</li>
+      <li>Langfuse receives the technical details described above.</li>
       <li>Google writes the answers, and provides Google sign-in if you use it.</li>
     </ul>
     <p>Nothing is sold or used for advertising.</p>

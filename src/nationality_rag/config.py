@@ -48,6 +48,21 @@ class Settings(BaseSettings):
     # Chosen for its free-tier daily limit while developing and evaluating.
     gemini_llm_model: str = "gemini-3.5-flash-lite"
 
+    # Langfuse tracing, on only when both keys are set. These three use Langfuse's own
+    # variable names, so its setup snippet can be pasted in as is.
+    langfuse_public_key: str | None = Field(default=None, validation_alias="LANGFUSE_PUBLIC_KEY")
+    langfuse_secret_key: SecretStr | None = Field(
+        default=None, validation_alias="LANGFUSE_SECRET_KEY"
+    )
+    langfuse_base_url: str = Field(
+        default="https://cloud.langfuse.com", validation_alias="LANGFUSE_BASE_URL"
+    )
+    # Also send questions, prompts and answers. Off by default: deleting a conversation or
+    # an account here does not delete anything from Langfuse.
+    langfuse_capture_text: bool = False
+    # Keeps local runs apart from the live site in Langfuse.
+    langfuse_environment: str = "development"
+
     # Shown in the web UI; update when you re-run ingestion and index.
     sources_last_checked: str = "13 December 2026"
     # Protects the free-tier model quota on a public deployment.

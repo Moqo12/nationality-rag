@@ -16,7 +16,8 @@ from __future__ import annotations
 import operator
 import uuid
 from collections.abc import Iterator
-from dataclasses import replace
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from typing import Annotated, TypedDict
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -24,9 +25,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import Runtime
 
 from nationality_rag.core.domain import Answer, Chunk, Hit, Source
 from nationality_rag.core.ports import LLM, Embedder, VectorStore
+from nationality_rag.core.tracing import NO_TRACING, Kind, Span, Tracer, ending
 from nationality_rag.generation import guards, steps
 
 # Our own types stored in checkpoints; LangGraph needs them listed to load them back.
@@ -48,6 +51,13 @@ class _State(TypedDict, total=False):
     history: Annotated[list[tuple[str, str]], operator.add]
 
 
+@dataclass(frozen=True)
+class _Turn:
+    """Passed to each step but, unlike the state, not saved by the checkpointer."""
+
+    span: Span
+
+
 class GraphAgent:
     def __init__(
         self,
@@ -58,17 +68,46 @@ class GraphAgent:
         top_k: int = 6,
         min_relevance: float = 0.0,
         checkpointer: BaseCheckpointSaver | None = None,
+        tracer: Tracer = NO_TRACING,
     ) -> None:
         """checkpointer stores conversations; by default they are kept in memory only."""
 
-        def rewrite(state: _State) -> _State:
-            history = state.get("history", [])
-            return {"standalone": steps.standalone_question(state["question"], history, llm)}
+        self._tracer = tracer
 
-        def retrieve(state: _State) -> _State:
-            hits = steps.retrieve(
-                state["standalone"], embedder, store, limit=top_k, min_score=min_relevance
-            )
+        @contextmanager
+        def step(runtime: Runtime[_Turn], name: str, kind: Kind, text: str) -> Iterator[Span]:
+            with tracer.inside(runtime.context.span):
+                span = tracer.start(name, kind, input=text)
+                with ending(span), tracer.inside(span):
+                    yield span
+
+        def rewrite(state: _State, runtime: Runtime[_Turn]) -> _State:
+            history = state.get("history", [])
+            if not history:
+                return {"standalone": state["question"]}
+            with step(runtime, "rewrite follow-up", "chain", state["question"]) as span:
+                standalone = steps.standalone_question(state["question"], history, llm)
+                span.update(output=standalone)
+            return {"standalone": standalone}
+
+        def retrieve(state: _State, runtime: Runtime[_Turn]) -> _State:
+            with step(runtime, "retrieve", "retriever", state["standalone"]) as span:
+
+                def record(results: list[Hit]) -> None:
+                    # Results under the cut-off are kept too, to help choose min_relevance.
+                    found = [
+                        {"chunk": h.chunk.chunk_id, "score": round(h.score, 3)} for h in results
+                    ]
+                    span.update(metadata={"results": found, "min_relevance": min_relevance})
+
+                hits = steps.retrieve(
+                    state["standalone"],
+                    embedder,
+                    store,
+                    limit=top_k,
+                    min_score=min_relevance,
+                    on_results=record,
+                )
             return {"hits": hits}
 
         def finish(state: _State, answer: Answer) -> _State:
@@ -84,11 +123,16 @@ class GraphAgent:
                 "history": [(state["standalone"], answer.text)],
             }
 
-        def generate(state: _State) -> _State:
+        def generate(state: _State, runtime: Runtime[_Turn]) -> _State:
             writer = get_stream_writer()
-            answer = steps.generate(
-                state["standalone"], state["hits"], llm, on_text=lambda text: writer({"text": text})
-            )
+            with step(runtime, "write answer", "chain", state["standalone"]) as span:
+                answer = steps.generate(
+                    state["standalone"],
+                    state["hits"],
+                    llm,
+                    on_text=lambda text: writer({"text": text}),
+                )
+                span.update(output=answer.text)
             return finish(state, answer)
 
         def refuse(state: _State) -> _State:
@@ -99,7 +143,7 @@ class GraphAgent:
             notices = (guards.REDACTION_NOTICE,) if state.get("redacted") else ()
             return {"answer": replace(steps.introduce(), notices=notices)}
 
-        builder = StateGraph(_State)
+        builder = StateGraph(_State, context_schema=_Turn)
         builder.add_node("introduce", introduce)
         builder.add_node("rewrite", rewrite)
         builder.add_node("retrieve", retrieve)
@@ -135,18 +179,31 @@ class GraphAgent:
         The final text can differ from the last partial one, e.g. when it is refused for
         having no valid citation.
         """
-        config = {"configurable": {"thread_id": conversation_id or str(uuid.uuid4())}}
+        conversation_id = conversation_id or str(uuid.uuid4())
+        config = {"configurable": {"thread_id": conversation_id}}
         question, redacted = guards.redact_personal_details(question)
-        answer = None
-        for mode, chunk in self._graph.stream(
-            {"question": question, "redacted": redacted}, config, stream_mode=["custom", "updates"]
-        ):
-            if mode == "custom":
-                yield chunk["text"]
-            else:
-                for update in chunk.values():
-                    if update and "answer" in update:
-                        answer = update["answer"]
-        if answer is None:
-            raise RuntimeError("the graph finished without an answer")
+        with ending(self._tracer.start_question(question, conversation_id=conversation_id)) as span:
+            answer = None
+            for mode, chunk in self._graph.stream(
+                {"question": question, "redacted": redacted},
+                config,
+                context=_Turn(span),
+                stream_mode=["custom", "updates"],
+            ):
+                if mode == "custom":
+                    yield chunk["text"]
+                else:
+                    for update in chunk.values():
+                        if update and "answer" in update:
+                            answer = update["answer"]
+            if answer is None:
+                raise RuntimeError("the graph finished without an answer")
+            span.update(
+                output=answer.text,
+                metadata={
+                    "refused": answer.refused,
+                    "cited_chunks": [s.chunk.chunk_id for s in answer.sources],
+                    "personal_details_removed": redacted,
+                },
+            )
         yield answer
