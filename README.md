@@ -160,16 +160,34 @@ with a Postgres service, the web build and `docker build` on every pull request.
 
 ## How the code is split
 
+Each folder has its own README with a diagram of what happens inside it.
+
+```mermaid
+flowchart LR
+    subgraph asking["Each time someone asks"]
+        web["web<br/>React page"] -->|question| api["api<br/>checks, streams"]
+        api -->|question| generation["generation<br/>writes answers"]
+    end
+    subgraph updating["When you update the sources"]
+        sources["GOV.UK pages, PDFs<br/>and the Act"] --> ingestion["ingestion<br/>fetches, splits"]
+        ingestion -->|SQLite| indexing["indexing<br/>embeds, saves"]
+    end
+    generation -->|uses| core["core<br/>interfaces, data types"]
+    indexing -->|uses| core
+    providers["providers<br/>one file per service"] -.->|implements| core
+    providers -->|calls| services["Gemini, Qdrant,<br/>Postgres, Langfuse"]
+```
+
 | Path | Role |
 |---|---|
-| `src/nationality_rag/ingestion/` | Fetch, parse, chunk and store the sources |
-| `src/nationality_rag/indexing/` | Read stored chunks, embed them and load the vector store |
-| `src/nationality_rag/generation/` | Answer a question: `steps.py` is plain Python, `graph.py` wires it with LangGraph, `guards.py` holds the input checks |
-| `src/nationality_rag/providers/` | Gemini, Qdrant, Postgres and Langfuse implementations |
-| `src/nationality_rag/api/` | HTTP API, sign-in checks and request limits |
-| `src/nationality_rag/core/` | Data types and the `Embedder` / `LLM` / `VectorStore` / `Tracer` interfaces |
+| [`src/nationality_rag/ingestion/`](src/nationality_rag/ingestion/README.md) | Fetch, parse, chunk and store the sources |
+| [`src/nationality_rag/indexing/`](src/nationality_rag/indexing/README.md) | Read stored chunks, embed them and load the vector store |
+| [`src/nationality_rag/generation/`](src/nationality_rag/generation/README.md) | Answer a question: `steps.py` is plain Python, `graph.py` wires it with LangGraph, `guards.py` holds the input checks |
+| [`src/nationality_rag/providers/`](src/nationality_rag/providers/README.md) | Gemini, Qdrant, Postgres and Langfuse implementations |
+| [`src/nationality_rag/api/`](src/nationality_rag/api/README.md) | HTTP API, sign-in checks and request limits |
+| [`src/nationality_rag/core/`](src/nationality_rag/core/README.md) | Data types and the `Embedder` / `LLM` / `VectorStore` / `Tracer` interfaces |
 | `src/nationality_rag/wiring.py` | The only place that chooses implementations from settings |
-| `web/src/` | The React app: `runtime.ts` connects assistant-ui to the API, `account.ts` handles sign-in |
+| [`web/`](web/README.md) | The React app: in `src/`, `runtime.ts` connects assistant-ui to the API, `account.ts` handles sign-in |
 
 ## Plan and status
 
